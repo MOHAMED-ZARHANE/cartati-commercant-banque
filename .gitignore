@@ -9,3 +9,6 @@ target/
 .classpath
 .project
 .settings/
+
+# Captures et livrables du sprint, gardés en local
+preuves/
