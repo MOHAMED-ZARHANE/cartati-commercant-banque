@@ -1,6 +1,6 @@
 # Parcours d'une requête
 
-Exemple suivi : un utilisateur déjà connecté demande son profil avec `GET /api/users/me`.
+On prend l'exemple de `GET /api/users/me` : un utilisateur veut voir son profil.
 
 ```mermaid
 sequenceDiagram
@@ -19,45 +19,30 @@ sequenceDiagram
     G-->>C: 200 + profil en JSON
 ```
 
-## Étape par étape
+1. Le client appelle la gateway. Il ne sait pas où se trouve `user-service`.
+2. La gateway ajoute un numéro à la requête, `X-Correlation-Id`. Avec ce numéro, on retrouve la même requête dans les logs des autres services.
+3. Dans son `application.yml`, elle voit que `/api/users/**` va vers `lb://user-service`. L'adresse vient d'Eureka, l'annuaire où les services s'inscrivent.
+4. `UserController` reçoit la requête et `CurrentUserProvider` cherche qui appelle. Si le compte est bloqué, ou si le mot de passe provisoire n'a pas été changé, ça s'arrête là avec une erreur.
+5. `UserService` récupère l'utilisateur dans PostgreSQL avec `UserRepository`.
+6. On renvoie un `UserResponse` et pas l'entité `User`. Comme ça, le mot de passe haché ne sort jamais.
 
-1. **Le client** envoie la requête à la gateway. Il ne connaît pas l'adresse de `user-service`.
-2. **La gateway** passe d'abord dans `CorrelationIdFilter`. Ce filtre ajoute l'en-tête `X-Correlation-Id`, un numéro qui permet de retrouver la requête dans les logs de tous les services.
-3. Elle regarde ensuite ses routes dans `application.yml`. Le chemin `/api/users/**` correspond à `lb://user-service`.
-4. `lb://` veut dire que l'adresse vient d'**Eureka**. Si `user-service` tourne en plusieurs exemplaires, la gateway répartit les requêtes.
-5. Dans **user-service**, `UserController.me()` reçoit la requête. Il demande à `CurrentUserProvider` qui est l'appelant.
-6. `CurrentUserProvider` lit `X-User-Id`, cherche l'utilisateur en base et vérifie que le compte n'est pas bloqué et que le mot de passe provisoire a été changé.
-7. `UserService.findById()` lit l'utilisateur avec `UserRepository`, qui parle à **PostgreSQL**.
-8. `UserMapper` transforme l'entité `User` en `UserResponse`. Le hash du mot de passe n'est donc jamais renvoyé.
-9. La réponse fait le chemin inverse jusqu'au client.
+Quand il y a une erreur, `GlobalExceptionHandler` renvoie un JSON avec un code :
 
-## Quand ça se passe mal
+- `UNAUTHENTICATED` (401) : pas d'en-tête `X-User-Id`, ou un id qui n'existe pas
+- `ACCOUNT_BLOCKED` (403) : compte bloqué
+- `PASSWORD_CHANGE_REQUIRED` (403) : mot de passe provisoire pas encore changé
+- `FORBIDDEN_OPERATION` (403) : pas le bon rôle
 
-`GlobalExceptionHandler` transforme les exceptions en réponse JSON avec un champ `code`.
+## Le problème de X-User-Id
 
-| Cas | Réponse |
-|---|---|
-| Pas d'en-tête `X-User-Id`, ou id inconnu | 401 `UNAUTHENTICATED` |
-| Compte bloqué | 403 `ACCOUNT_BLOCKED` |
-| Mot de passe provisoire pas encore changé | 403 `PASSWORD_CHANGE_REQUIRED` |
-| Rôle insuffisant | 403 `FORBIDDEN_OPERATION` |
+C'est l'appelant qui écrit cet en-tête, et le serveur le croit sans rien vérifier. C'est comme entrer dans une banque en disant « je suis le directeur » sans montrer de carte.
 
-## Pourquoi X-User-Id n'est pas sûr
+On l'a testé en local, sur une base de test, en utilisant seulement l'id de l'admin. On a pu voir son profil, et même créer un deuxième admin, sans jamais donner de mot de passe.
 
-L'en-tête est écrit par l'appelant lui-même et le serveur le croit. Il n'y a aucune preuve que la personne s'est connectée.
+L'id est long et difficile à deviner, mais ce n'est pas un secret : on le reçoit à la connexion et il est écrit dans les logs.
 
-Nous l'avons essayé en local, sur une base de test, avec seulement l'id de l'administrateur :
+En plus, `user-service` répond aussi directement sur le port 8081, donc on peut l'appeler sans passer par la gateway.
 
-| Requête | Résultat |
-|---|---|
-| `GET /api/users/me` sans en-tête | 401 |
-| `GET /api/users/me` avec l'id de l'admin | 200, profil de l'admin |
-| `POST /api/users` avec l'id de l'admin, rôle `ADMIN` | 201, un nouvel administrateur est créé |
+## Ce qu'on fera à la place
 
-À aucun moment on ne nous a demandé un mot de passe. L'id est un UUID, donc difficile à deviner, mais ce n'est pas un secret : il est renvoyé à la connexion, il est dans la liste des utilisateurs et dans les logs.
-
-Autre problème : `user-service` répond aussi directement sur le port 8081. On peut donc l'appeler sans passer par la gateway.
-
-## La solution
-
-À la connexion, le serveur donnera un jeton **JWT** signé, avec l'id, le rôle et une date d'expiration. Le client l'enverra dans `Authorization: Bearer ...`. Si quelqu'un change le rôle dans le jeton, la signature ne correspond plus et la requête est refusée. Chaque service devra vérifier le jeton, pas seulement la gateway.
+À la connexion, le serveur donnera un jeton JWT signé, avec l'id, le rôle et une date d'expiration. Si quelqu'un change son rôle dans le jeton, la signature n'est plus bonne et la requête est refusée. Il faudra le vérifier dans chaque service, pas seulement dans la gateway.

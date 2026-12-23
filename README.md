@@ -1,62 +1,56 @@
 # cartati-commercant-banque
 
-CARTATI - Équipe A : le commerçant et sa banque
+Dépôt de l'équipe A pour le projet CARTATI : le commerçant et sa banque.
 
-## Ce qu'il y a dans le dépôt
+Pour l'instant il y a surtout le socle donné par le prof :
 
-| Module | Rôle | Port |
-|---|---|---|
-| `discovery-service` | annuaire Eureka, il connaît l'adresse des services | 8761 |
-| `gateway-service` | porte d'entrée, il envoie chaque requête au bon service | 8080 |
-| `user-service` | utilisateurs, rôles et connexion | 8081 |
+- `discovery-service` (port 8761) : l'annuaire Eureka
+- `gateway-service` (port 8080) : l'entrée, elle envoie les requêtes au bon service
+- `user-service` (port 8081) : les utilisateurs et la connexion
+
+## Lancer le projet
 
 Il faut Java 21, Maven et Docker.
 
-## Lancer en local
+D'abord copier `.env.example` en `.env` et mettre des mots de passe dedans. Ce fichier ne doit pas être commité.
 
-1. Copier `.env.example` en `.env` et choisir les mots de passe. Le fichier `.env` ne doit jamais être commité.
-
-2. Démarrer la base :
+Ensuite lancer la base :
 
 ```powershell
 docker compose up -d
 ```
 
-3. Ouvrir trois terminaux à la racine du projet, dans cet ordre.
-
-Terminal 1 :
+Puis ouvrir un terminal par service, en commençant par Eureka :
 
 ```powershell
 mvn -pl discovery-service spring-boot:run
 ```
 
-Terminal 2, la première ligne charge le `.env` :
+Pour `user-service`, il faut charger le `.env` avant, sinon il n'a pas le mot de passe de la base :
 
 ```powershell
 Get-Content .env | Where-Object { $_ -match '^[A-Z_]+=' } | ForEach-Object { $n,$v = $_ -split '=',2; Set-Item "env:$n" $v }
 mvn -pl user-service spring-boot:run
 ```
 
-Terminal 3 :
+Et la gateway :
 
 ```powershell
 mvn -pl gateway-service spring-boot:run
 ```
 
-4. Ouvrir http://localhost:8761 : `USER-SERVICE` et `GATEWAY-SERVICE` doivent être UP. Il faut attendre environ 30 secondes.
+Après 30 secondes environ, on doit voir `USER-SERVICE` et `GATEWAY-SERVICE` sur http://localhost:8761.
 
-### Si le port 8080 est déjà pris
-
-C'est souvent le cas avec Oracle. On change le port de la gateway au lancement :
+Si le port 8080 est déjà pris (chez moi c'est Oracle), on lance la gateway sur un autre port :
 
 ```powershell
 mvn -pl gateway-service spring-boot:run "-Dspring-boot.run.arguments=--server.port=8088"
 ```
 
-## Lancer les tests
+## Tests
 
 ```powershell
 mvn -B clean verify
 ```
 
-Les tests utilisent une base H2 en mémoire, Docker n'est pas nécessaire. Le même build tourne sur GitHub Actions à chaque pull request.
+Pas besoin de Docker pour ça, les tests ont leur propre base en mémoire. GitHub lance la même commande à chaque pull request.
