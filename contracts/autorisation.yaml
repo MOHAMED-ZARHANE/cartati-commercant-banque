@@ -1,0 +1,59 @@
+openapi: 3.0.3
+info:
+  title: CARTATI - Autorisation d'un paiement
+  version: 0.1.0
+  description: |
+    Contrat commun aux équipes A, B et C. Proposition de l'équipe A, à valider avec B, C et l'encadrant.
+
+    ## Règles communes
+
+    **Identifiant de transaction.** L'équipe A crée `transactionId` (un UUID) avant le premier envoi.
+    B et C le transmettent sans jamais le changer. Il est écrit dans tous les logs, pour suivre un
+    paiement du commerçant jusqu'à la banque du client.
+
+    **Montants.** Toujours en centimes, en nombre entier : `19990` veut dire 199,90 DH.
+    Un montant décimal comme `199.90` est refusé avec une erreur 400.
+    Dans le code Java on utilise `BigDecimal`, jamais `double`.
+
+    **Dates.** Format ISO 8601 en UTC, avec un `Z` à la fin : `2026-12-24T10:15:30Z`.
+
+    **Idempotence.** La même demande peut arriver deux fois (double clic, réseau coupé).
+    `transactionId` permet de la reconnaître :
+
+    | Demande reçue | Réponse |
+    |---|---|
+    | Nouveau `transactionId` | la demande est traitée |
+    | `transactionId` connu, même contenu | la première réponse est renvoyée, un seul débit |
+    | `transactionId` connu, contenu différent | erreur 409 |
+
+    **Données sensibles.** Le numéro de carte complet et le CVV ne sont jamais écrits dans les logs.
+    On affiche seulement le numéro masqué, par exemple `411111******1111`.
+
+paths: {}
+
+components:
+  schemas:
+    TransactionId:
+      type: string
+      format: uuid
+      description: Créé par l'équipe A, transmis sans changement jusqu'à l'équipe C.
+      example: 3f0c9a52-7d1e-4b8a-9c36-5e2f8a417d60
+
+    MontantCentimes:
+      type: integer
+      format: int64
+      minimum: 1
+      description: Montant en centimes. 19990 = 199,90 DH.
+      example: 19990
+
+    Devise:
+      type: string
+      enum: [MAD]
+      description: Code ISO 4217. Seul le dirham est utilisé.
+
+    DateUtc:
+      type: string
+      format: date-time
+      pattern: 'Z$'
+      description: Date ISO 8601 en UTC.
+      example: '2026-12-24T10:15:30Z'
