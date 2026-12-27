@@ -24,8 +24,6 @@ import jakarta.persistence.Version;
 @Table(name = "users")
 public class User {
 
-    private static final int MAX_FAILED_LOGINS = 5;
-
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
     private UUID id;
@@ -62,10 +60,6 @@ public class User {
     @Column(name = "must_change_password", nullable = false)
     private boolean mustChangePassword;
 
-    /** Mots de passe faux depuis la dernière connexion réussie. Le DEFAULT sert aux utilisateurs déjà en base. */
-    @Column(name = "failed_login_attempts", nullable = false, columnDefinition = "integer default 0")
-    private int failedLoginAttempts;
-
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -101,17 +95,6 @@ public class User {
     public void changePassword(String newPasswordHash) {
         this.passwordHash = newPasswordHash;
         this.mustChangePassword = false;
-    }
-
-    public void registerFailedLogin() {
-        failedLoginAttempts++;
-        if (failedLoginAttempts >= MAX_FAILED_LOGINS) {
-            block();
-        }
-    }
-
-    public void registerSuccessfulLogin() {
-        this.failedLoginAttempts = 0;
     }
 
     public void block() {
@@ -160,10 +143,6 @@ public class User {
 
     public boolean isMustChangePassword() {
         return mustChangePassword;
-    }
-
-    public int getFailedLoginAttempts() {
-        return failedLoginAttempts;
     }
 
     public Instant getCreatedAt() {
