@@ -36,26 +36,20 @@ public class AuthService {
         this.passwordEncoder = passwordEncoder;
     }
 
-    /**
-     * Sans noRollbackFor, l'exception annulerait la transaction et le compteur d'échecs ne serait jamais enregistré.
-     */
-    @Transactional(noRollbackFor = InvalidCredentialsException.class)
     public LoginResponse login(LoginRequest request) {
         // Même erreur que le login soit inconnu ou le mot de passe faux :
         // on ne révèle pas quels numéros existent.
-        User user = userRepository.findWithLockByPhoneNumber(request.phoneNumber())
+        User user = userRepository.findByPhoneNumber(request.phoneNumber())
                 .orElseThrow(InvalidCredentialsException::new);
 
         if (!passwordEncoder.matches(request.password(), user.getPasswordHash())) {
-            user.registerFailedLogin();
-            log.info("Échec de connexion pour l'utilisateur id={} échecs={}", user.getId(), user.getFailedLoginAttempts());
+            log.info("Échec de connexion pour l'utilisateur id={}", user.getId());
             throw new InvalidCredentialsException();
         }
         if (user.isBlocked()) {
             throw new AccountBlockedException();
         }
 
-        user.registerSuccessfulLogin();
         log.info("Connexion réussie id={} role={}", user.getId(), user.getRole());
         return new LoginResponse(user.getId(), user.getRole(), user.isMustChangePassword());
     }
