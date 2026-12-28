@@ -131,7 +131,17 @@ paths:
       summary: Payer une commande par carte
       description: |
         Le service crée le `transactionId`, enregistre le paiement en `EN_ATTENTE`, puis appelle le switch.
-        Un double clic ne crée pas un deuxième paiement : la réponse donne le même `transactionId`.
+
+        **Une commande n'a qu'un seul paiement à la fois.** Le service reconnaît une répétition
+        grâce à `orderId`, il n'y a pas d'autre clé à envoyer.
+
+        | Dernier paiement de la commande | Ce que fait le service |
+        |---|---|
+        | aucun | il crée un paiement |
+        | `EN_ATTENTE`, `AUTORISEE`, `CAPTUREE` ou `REMBOURSEE` | il renvoie ce paiement, avec le même `transactionId`. Rien ne repart vers le switch, même si la carte est différente |
+        | `REFUSEE` ou `ANNULEE` | c'est un nouvel essai : il crée un autre paiement, avec un nouveau `transactionId` |
+
+        Le paiement refusé ou annulé reste enregistré et ne change plus.
       security: []
       parameters:
         - $ref: '#/components/parameters/OrderId'
@@ -172,6 +182,7 @@ paths:
       description: |
         Appelé quand le client revient de la page de sa banque. Le service demande alors l'autorisation au switch.
         Un code faux donne `REFUSEE` avec `OTP_INVALIDE`. Sans réponse, le paiement reste `EN_ATTENTE`.
+        Un double clic n'envoie pas une deuxième demande : la réponse donne le statut actuel.
       security: []
       parameters:
         - $ref: '#/components/parameters/TransactionId'
