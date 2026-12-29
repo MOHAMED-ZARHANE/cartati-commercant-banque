@@ -6,7 +6,6 @@ import static com.github.tomakehurst.wiremock.client.WireMock.notMatching;
 import static com.github.tomakehurst.wiremock.client.WireMock.okJson;
 import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
-import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.wireMockConfig;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -17,64 +16,29 @@ import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.junit.jupiter.api.extension.RegisterExtension;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
-import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.test.context.ActiveProfiles;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
-import org.springframework.test.web.servlet.MockMvc;
 
+import com.bankati.acquirer.PaymentTestBase;
 import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.github.tomakehurst.wiremock.client.ResponseDefinitionBuilder;
 import com.github.tomakehurst.wiremock.client.WireMock;
 import com.github.tomakehurst.wiremock.http.Fault;
-import com.github.tomakehurst.wiremock.junit5.WireMockExtension;
 
-/** Paiement complet, avec WireMock à la place du switch de l'équipe B. */
-// DEBUG : c'est là que Spring écrit le contenu des messages, donc là qu'une carte pourrait fuir
-@SpringBootTest(properties = "logging.level.org.springframework.web=DEBUG")
-@AutoConfigureMockMvc
-@ActiveProfiles("test")
+/** Paiement complet, du navigateur jusqu'au switch. */
 @ExtendWith(OutputCaptureExtension.class)
-class PaymentIntegrationTest {
+class PaymentIntegrationTest extends PaymentTestBase {
 
-    private static final String AUTHENTICATIONS = "/internal/authentications";
-    private static final String AUTHORIZATIONS = "/internal/authorizations";
-    private static final String AUTHENTICATION_ID = "2b7e1516-28ae-42a6-8bf7-158809cf4f3c";
-    private static final String PAN = "9999010000000011";
-    private static final String CARD = "{\"pan\":\"" + PAN + "\",\"expiry\":\"2029-05\",\"cvv\":\"739\"}";
-    /** Le switch répète le transactionId reçu. */
-    private static final String SAME_ID = "\"transactionId\":\"{{jsonPath request.body '$.transactionId'}}\"";
-
-    @RegisterExtension
-    static final WireMockExtension SWITCH = WireMockExtension.newInstance()
-            .options(wireMockConfig().dynamicPort().globalTemplating(true))
-            .build();
-
-    @Autowired
-    private MockMvc mvc;
-    @Autowired
-    private ObjectMapper objectMapper;
     @Autowired
     private JdbcTemplate jdbc;
-
-    @DynamicPropertySource
-    static void switchUrl(DynamicPropertyRegistry registry) {
-        registry.add("bankati.switch.url", SWITCH::baseUrl);
-    }
 
     @Test
     void payment_is_accepted_after_the_otp() throws Exception {
         switchAsksForOtp();
-        switchAnswers(AUTHORIZATIONS, okJson("{" + SAME_ID + ",\"status\":\"AUTORISEE\","
-                + "\"authorizationCode\":\"A1B2C3\",\"decidedAt\":\"2026-12-29T10:15:30Z\"}"));
+        switchAnswers(AUTHORIZATIONS, accepted());
 
         JsonNode payment = pay(createOrder(2));
         assertThat(payment.get("status").asText()).isEqualTo("EN_ATTENTE");
@@ -112,7 +76,7 @@ class PaymentIntegrationTest {
     @Test
     void payment_stays_pending_when_the_switch_is_too_slow() throws Exception {
         switchAsksForOtp();
-        switchAnswers(AUTHORIZATIONS, okJson("{" + SAME_ID + ",\"status\":\"AUTORISEE\"}").withFixedDelay(1500));
+        switchAnswers(AUTHORIZATIONS, accepted().withFixedDelay(1500));
 
         JsonNode payment = pay(createOrder(1));
         assertThat(confirm(payment).get("status").asText()).isEqualTo("EN_ATTENTE");
@@ -213,47 +177,5 @@ class PaymentIntegrationTest {
         mvc.perform(get("/api/shop/payments/abc"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
-    }
-
-    private static void switchAsksForOtp() {
-        switchAnswers(AUTHENTICATIONS, okJson("{" + SAME_ID + ",\"status\":\"OTP_REQUIS\",\"authenticationId\":\""
-                + AUTHENTICATION_ID + "\",\"expiresAt\":\"2026-12-29T10:18:30Z\"}"));
-    }
-
-    private static ResponseDefinitionBuilder refused(String code) {
-        return okJson("{" + SAME_ID + ",\"status\":\"REFUSEE\",\"refusalCode\":\"" + code + "\"}");
-    }
-
-    private static void switchAnswers(String path, ResponseDefinitionBuilder answer) {
-        SWITCH.stubFor(WireMock.post(path).willReturn(answer));
-    }
-
-    private String firstProductId() throws Exception {
-        return read(mvc.perform(get("/api/shop/products")).andExpect(status().isOk()).andReturn()
-                .getResponse().getContentAsByteArray()).get(0).get("id").asText();
-    }
-
-    /** Le premier produit par ordre alphabétique est le coussin, à 199,90 DH. */
-    private String createOrder(int quantity) throws Exception {
-        JsonNode order = read(mvc.perform(post("/api/shop/orders").contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"lines\":[{\"productId\":\"" + firstProductId() + "\",\"quantity\":" + quantity + "}]}"))
-                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsByteArray());
-        assertThat(order.get("total").asLong()).isEqualTo(19990L * quantity);
-        return order.get("id").asText();
-    }
-
-    private JsonNode pay(String orderId) throws Exception {
-        return read(mvc.perform(post("/api/shop/orders/{id}/payments", orderId)
-                        .contentType(MediaType.APPLICATION_JSON).content(CARD))
-                .andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray());
-    }
-
-    private JsonNode confirm(JsonNode payment) throws Exception {
-        return read(mvc.perform(post("/api/shop/payments/{id}/confirm", payment.get("transactionId").asText()))
-                .andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray());
-    }
-
-    private JsonNode read(byte[] json) throws Exception {
-        return objectMapper.readTree(json);
     }
 }
