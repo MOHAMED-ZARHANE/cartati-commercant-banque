@@ -44,8 +44,7 @@
             J’ai validé mon code
           }
         </button>
-        @if (confirmationEnvoyee() && erreur()) {
-          <p class="erreur" role="alert">{{ erreur() }}</p>
+        @if (erreur()) {
           <a [routerLink]="['/paiement', paiement.transactionId]">Vérifier le statut du paiement</a>
         }
       </section>

@@ -134,7 +134,8 @@ describe('Paiement', () => {
     expect(naviguer).toHaveBeenCalledWith(['/paiement', 't-otp'], { replaceUrl: true });
   });
 
-  it('garde le bouton OTP bloqué si la réponse de confirmation est perdue', () => {
+  it('permet de réessayer après une coupure réseau sans afficher l’erreur deux fois', () => {
+    const naviguer = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
     remplir('9999 0100 0000 0011', '05/29', '739');
     envoyer();
     http.expectOne('/api/shop/orders/c1/payments').flush({
@@ -152,8 +153,23 @@ describe('Paiement', () => {
     http.expectOne({ method: 'POST', url: '/api/shop/payments/t-otp/confirm' }).error(new ProgressEvent('error'));
     page.detectChanges();
 
-    expect(confirmer.disabled).toBe(true);
+    expect(confirmer.disabled).toBe(false);
+    expect(confirmer.textContent).toContain('J’ai validé mon code');
+    expect(page.nativeElement.querySelectorAll('[role=alert]').length).toBe(1);
+    expect(page.nativeElement.textContent).toContain('Réessayez');
     expect(page.nativeElement.textContent).toContain('Vérifier le statut du paiement');
+
+    confirmer.click();
+    page.detectChanges();
+    expect(confirmer.disabled).toBe(true);
+    http.expectOne({ method: 'POST', url: '/api/shop/payments/t-otp/confirm' }).flush({
+      transactionId: 't-otp',
+      orderId: 'c1',
+      status: 'AUTORISEE',
+      amount: 39980,
+      authorizationCode: 'A1B2C3',
+    });
+    expect(naviguer).toHaveBeenCalledWith(['/paiement', 't-otp'], { replaceUrl: true });
   });
 
   it('bloque une carte mal écrite et explique pourquoi', () => {

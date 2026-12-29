@@ -97,7 +97,9 @@ export class PaiementPage implements OnInit {
     this.api.confirmerPaiement(paiement.transactionId).subscribe({
       next: () => void this.router.navigate(['/paiement', paiement.transactionId], { replaceUrl: true }),
       error: () => {
-        this.erreur.set('Impossible de confirmer pour le moment. Vérifiez le statut du paiement avant toute nouvelle action.');
+        this.erreur.set('La confirmation n’a pas abouti. Réessayez; si la première demande a été reçue, le serveur ne renverra pas une deuxième autorisation.');
+        // Le serveur rend /confirm idempotent : réessayer est sûr si la première réponse s’est perdue.
+        this.confirmationEnvoyee.set(false);
       },
     });
   }
