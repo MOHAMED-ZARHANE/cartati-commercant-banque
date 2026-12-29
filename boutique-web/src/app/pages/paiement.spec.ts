@@ -74,6 +74,88 @@ describe('Paiement', () => {
     expect(naviguer).toHaveBeenCalledWith(['/paiement', 't1'], { replaceUrl: true });
   });
 
+  it('ouvre la page OTP de la banque puis confirme une seule fois', () => {
+    const naviguer = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+    remplir('9999 0100 0000 0011', '05/29', '739');
+    envoyer();
+    http.expectOne('/api/shop/orders/c1/payments').flush({
+      transactionId: 't-otp',
+      orderId: 'c1',
+      status: 'EN_ATTENTE',
+      amount: 39980,
+      otpUrl: 'http://localhost:4300/otp/auth-1',
+    });
+    page.detectChanges();
+
+    const lienOtp: HTMLAnchorElement = page.nativeElement.querySelector('a.bouton');
+    expect(lienOtp.href).toBe('http://localhost:4300/otp/auth-1');
+    expect(lienOtp.target).toBe('_blank');
+    expect(page.nativeElement.textContent).toContain('Votre banque vous a envoyé un code');
+
+    const confirmer: HTMLButtonElement = page.nativeElement.querySelector('button[type=button]');
+    expect(confirmer.textContent).toContain('J’ai validé mon code');
+    confirmer.click();
+    page.detectChanges();
+    expect(confirmer.disabled).toBe(true);
+    confirmer.click();
+
+    http.expectOne({ method: 'POST', url: '/api/shop/payments/t-otp/confirm' }).flush({
+      transactionId: 't-otp',
+      orderId: 'c1',
+      status: 'AUTORISEE',
+      amount: 39980,
+      authorizationCode: 'A1B2C3',
+    });
+    expect(naviguer).toHaveBeenCalledWith(['/paiement', 't-otp'], { replaceUrl: true });
+  });
+
+  it('ouvre le résultat après un code OTP refusé par la banque', () => {
+    const naviguer = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+    remplir('9999 0100 0000 0011', '05/29', '739');
+    envoyer();
+    http.expectOne('/api/shop/orders/c1/payments').flush({
+      transactionId: 't-otp',
+      orderId: 'c1',
+      status: 'EN_ATTENTE',
+      amount: 39980,
+      otpUrl: 'http://localhost:4300/otp/auth-1',
+    });
+    page.detectChanges();
+    page.nativeElement.querySelector('button[type=button]').click();
+
+    http.expectOne({ method: 'POST', url: '/api/shop/payments/t-otp/confirm' }).flush({
+      transactionId: 't-otp',
+      orderId: 'c1',
+      status: 'REFUSEE',
+      refusalCode: 'OTP_INVALIDE',
+      amount: 39980,
+    });
+
+    expect(naviguer).toHaveBeenCalledWith(['/paiement', 't-otp'], { replaceUrl: true });
+  });
+
+  it('garde le bouton OTP bloqué si la réponse de confirmation est perdue', () => {
+    remplir('9999 0100 0000 0011', '05/29', '739');
+    envoyer();
+    http.expectOne('/api/shop/orders/c1/payments').flush({
+      transactionId: 't-otp',
+      orderId: 'c1',
+      status: 'EN_ATTENTE',
+      amount: 39980,
+      otpUrl: 'http://localhost:4300/otp/auth-1',
+    });
+    page.detectChanges();
+
+    const confirmer: HTMLButtonElement = page.nativeElement.querySelector('button[type=button]');
+    confirmer.click();
+    page.detectChanges();
+    http.expectOne({ method: 'POST', url: '/api/shop/payments/t-otp/confirm' }).error(new ProgressEvent('error'));
+    page.detectChanges();
+
+    expect(confirmer.disabled).toBe(true);
+    expect(page.nativeElement.textContent).toContain('Vérifier le statut du paiement');
+  });
+
   it('bloque une carte mal écrite et explique pourquoi', () => {
     remplir('9999 0100', '13/29', '12');
 

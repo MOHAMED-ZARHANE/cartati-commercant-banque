@@ -25,8 +25,33 @@
       </p>
     </section>
 
-    <form class="carte" autocomplete="off" [formGroup]="formulaire" (ngSubmit)="payer()">
-      <h2>Votre carte</h2>
+    @if (paiementOtp(); as paiement) {
+      <section class="carte otp" aria-live="polite">
+        <h2>Vérification par votre banque</h2>
+        <p>Votre banque vous a envoyé un code. Saisissez-le sur la page sécurisée de votre banque.</p>
+        <a class="bouton" [href]="paiement.otpUrl" target="_blank" rel="noopener noreferrer">
+          Saisir mon code
+        </a>
+        <button
+          type="button"
+          class="principal"
+          [disabled]="confirmationEnvoyee()"
+          (click)="confirmerOtp()"
+        >
+          @if (confirmationEnvoyee()) {
+            Vérification en cours…
+          } @else {
+            J’ai validé mon code
+          }
+        </button>
+        @if (confirmationEnvoyee() && erreur()) {
+          <p class="erreur" role="alert">{{ erreur() }}</p>
+          <a [routerLink]="['/paiement', paiement.transactionId]">Vérifier le statut du paiement</a>
+        }
+      </section>
+    } @else {
+      <form class="carte" autocomplete="off" [formGroup]="formulaire" (ngSubmit)="payer()">
+        <h2>Votre carte</h2>
 
       <label for="numero">Numéro de carte</label>
       <input
@@ -89,8 +114,9 @@
         } @else {
           Payer {{ c.total | dirhams }}
         }
-      </button>
-    </form>
+        </button>
+      </form>
+    }
   </div>
 } @else if (!erreur()) {
   <p>Chargement…</p>

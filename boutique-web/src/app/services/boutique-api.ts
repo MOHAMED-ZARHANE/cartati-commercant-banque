@@ -67,4 +67,11 @@ export class BoutiqueApi {
   lirePaiement(transactionId: string): Observable<Paiement> {
     return this.http.get<Paiement>(`/api/shop/payments/${encodeURIComponent(transactionId)}`);
   }
+
+  confirmerPaiement(transactionId: string): Observable<Paiement> {
+    return this.http.post<Paiement>(
+      `/api/shop/payments/${encodeURIComponent(transactionId)}/confirm`,
+      {},
+    );
+  }
 }
