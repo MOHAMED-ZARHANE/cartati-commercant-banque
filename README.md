@@ -66,3 +66,27 @@ mvn -B clean verify
 ```
 
 Pas besoin de Docker pour ça, les tests ont leur propre base en mémoire. GitHub lance la même commande à chaque pull request.
+
+## Déploiement
+
+Quand une pull request est fusionnée dans `main` et que les tests sont verts :
+
+1. GitHub met le service testé dans une image Docker et la publie sur `ghcr.io/mohamed-zarhane/cartati-acquirer-service`, avec le numéro du commit comme version.
+2. GitHub prévient Render, qui lance la nouvelle version.
+3. Render reconstruit aussi la boutique.
+
+Si un test est rouge, rien n'est publié et le site garde l'ancienne version.
+
+Tout ce que Render doit créer est dans `render.yaml` : la base, le service et la boutique. Les mots de passe n'y sont pas, c'est Render qui les crée.
+
+| Variable | Rôle |
+|---|---|
+| `PORT` | le port du service, 8070 par défaut |
+| `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USERNAME`, `DB_PASSWORD` | la base PostgreSQL |
+| `EUREKA_CLIENT_ENABLED` | `false` sur Render, il n'y a pas d'Eureka |
+| `SWITCH_URL` | l'adresse du switch de l'équipe B |
+| `OTP_PAGE_URL` | la page de la banque C pour le code OTP |
+
+Ce sont les mêmes variables ailleurs, par exemple sur AWS : l'image ne change pas.
+
+L'offre gratuite de Render endort le service après 15 minutes sans visite. Avant une démo, ouvrir `/actuator/health` et attendre `UP`.
