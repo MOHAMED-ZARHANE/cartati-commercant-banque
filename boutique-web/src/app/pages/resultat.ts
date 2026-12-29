@@ -1,7 +1,8 @@
 import { Component, OnDestroy, OnInit, inject, input, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { EMPTY, Subscription, expand, switchMap, timer } from 'rxjs';
+import { Subscription, catchError, concat, filter, of, switchMap, takeWhile, timer } from 'rxjs';
 
+import { DirhamsPipe } from '../dirhams.pipe';
 import { BoutiqueApi, Paiement } from '../services/boutique-api';
 
 const PHRASES_REFUS: Record<string, string> = {
@@ -17,7 +18,7 @@ const PHRASES_REFUS: Record<string, string> = {
 
 @Component({
   selector: 'app-resultat',
-  imports: [RouterLink],
+  imports: [DirhamsPipe, RouterLink],
   template: `
     <h1>Résultat du paiement</h1>
 
@@ -31,7 +32,7 @@ const PHRASES_REFUS: Record<string, string> = {
           <p class="etiquette accepte">Paiement accepté</p>
           <p>Votre paiement a été accepté.</p>
           <dl>
-            <div><dt>Montant</dt><dd>{{ formaterMontant(paiement.amount) }}</dd></div>
+            <div><dt>Montant</dt><dd>{{ paiement.amount | dirhams }}</dd></div>
             <div><dt>Carte</dt><dd>{{ paiement.maskedPan || 'Non communiquée' }}</dd></div>
             <div><dt>Code d’autorisation</dt><dd>{{ paiement.authorizationCode || 'Non communiqué' }}</dd></div>
           </dl>
@@ -71,28 +72,29 @@ export class ResultatPage implements OnInit, OnDestroy {
 
   ngOnInit(): void {
     const transactionId = this.transactionId();
-    this.abonnement = this.api
-      .lirePaiement(transactionId)
+    this.abonnement = concat(of(0), timer(5000, 5000))
       .pipe(
-        expand((paiement) =>
-          paiement.status === 'EN_ATTENTE'
-            ? timer(5000).pipe(switchMap(() => this.api.lirePaiement(transactionId)))
-            : EMPTY,
+        switchMap(() =>
+          this.api.lirePaiement(transactionId).pipe(
+            catchError(() => {
+              this.erreur.set('Connexion interrompue. Je continue à vérifier le paiement automatiquement.');
+              return of(null);
+            }),
+          ),
         ),
+        filter((paiement): paiement is Paiement => paiement !== null),
+        takeWhile((paiement) => paiement.status === 'EN_ATTENTE', true),
       )
       .subscribe({
-        next: (paiement) => this.paiement.set(paiement),
-        error: () =>
-          this.erreur.set('Le statut ne peut pas être vérifié. Ne payez pas une deuxième fois; rechargez cette page.'),
+        next: (paiement) => {
+          this.paiement.set(paiement);
+          this.erreur.set('');
+        },
       });
   }
 
   ngOnDestroy(): void {
     this.abonnement?.unsubscribe();
-  }
-
-  formaterMontant(centimes: number): string {
-    return new Intl.NumberFormat('fr-MA', { style: 'currency', currency: 'MAD' }).format(centimes / 100);
   }
 
   phraseRefus(code?: string): string {
