@@ -4,3 +4,38 @@ body {
   color: #1c2330;
   background: #f6f7f9;
 }
+
+.carte {
+  padding: 1rem;
+  background: white;
+  border: 1px solid #d5dae2;
+  border-radius: 0.5rem;
+}
+
+button {
+  font: inherit;
+  color: #1f4f8f;
+  background: white;
+  border: 1px solid #1f4f8f;
+  border-radius: 0.4rem;
+  cursor: pointer;
+}
+
+button.principal {
+  padding: 0.7rem 1.4rem;
+  color: white;
+  background: #1f4f8f;
+  font-weight: 600;
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.erreur {
+  padding: 0.75rem 1rem;
+  color: #8c1c13;
+  background: #fdecea;
+  border-radius: 0.4rem;
+}
