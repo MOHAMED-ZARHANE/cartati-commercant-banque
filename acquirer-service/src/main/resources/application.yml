@@ -1,0 +1,49 @@
+server:
+  port: 8070
+
+spring:
+  application:
+    name: acquirer-service
+  datasource:
+    url: ${ACQUIRER_DB_URL:jdbc:postgresql://localhost:5443/bankati_acquirer}
+    username: ${DB_USERNAME:cardflow}
+    password: ${DB_PASSWORD}
+  jpa:
+    # Les tables sont créées par Flyway (db/migration). Hibernate vérifie seulement qu'elles sont correctes.
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+  jackson:
+    default-property-inclusion: non_null
+    deserialization:
+      # Sans ça, 199.90 reçu dans un montant en centimes devient 199 sans erreur
+      accept-float-as-int: false
+      fail-on-unknown-properties: true
+
+eureka:
+  client:
+    service-url:
+      defaultZone: ${EUREKA_URL:http://localhost:8761/eureka}
+
+bankati:
+  merchant:
+    id: a0000000-0000-4000-8000-000000000001
+    name: Boutique Maroua
+    country: MA
+  switch:
+    url: ${SWITCH_URL:http://localhost:8090}
+    connect-timeout: 1s
+    # Plus long que les 5 s de B vers C, pour laisser à B le temps de répondre
+    read-timeout: 8s
+  # Page de la banque C où le client tape son code. Adresse à confirmer avec l'équipe C.
+  otp-page-url: ${OTP_PAGE_URL:http://localhost:4300/otp/}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+
+logging:
+  pattern:
+    level: "%5p [%X{correlationId:-}] [%X{transactionId:-}]"
