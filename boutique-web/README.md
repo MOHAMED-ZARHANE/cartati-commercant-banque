@@ -22,6 +22,8 @@ Les appels qui commencent par `/api` partent vers la gateway sur le port 8088 (v
 mvn -pl gateway-service spring-boot:run "-Dspring-boot.run.arguments=--server.port=8088"
 ```
 
+Pour avoir les produits et payer, il faut aussi lancer Eureka et `acquirer-service` (voir le README principal).
+
 ## Pages
 
 | Adresse | Page | Ticket |

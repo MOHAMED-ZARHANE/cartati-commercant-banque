@@ -1,13 +1,79 @@
-import { Component, input } from '@angular/core';
+import { HttpErrorResponse } from '@angular/common/http';
+import { Component, OnInit, inject, input, signal } from '@angular/core';
+import { NonNullableFormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
+import { Router, RouterLink } from '@angular/router';
+
+import { DirhamsPipe } from '../dirhams.pipe';
+import { BoutiqueApi, Commande } from '../services/boutique-api';
 
 @Component({
   selector: 'app-paiement',
-  template: `
-    <h1>Paiement</h1>
-    <p>Commande : {{ orderId() }}</p>
-  `,
+  imports: [DirhamsPipe, ReactiveFormsModule, RouterLink],
+  templateUrl: './paiement.html',
+  styleUrl: './paiement.css',
 })
-export class PaiementPage {
+export class PaiementPage implements OnInit {
+  private readonly api = inject(BoutiqueApi);
+  private readonly router = inject(Router);
+
   /** Vient de l'adresse /commande/:orderId */
   readonly orderId = input.required<string>();
+
+  protected readonly commande = signal<Commande | null>(null);
+  protected readonly introuvable = signal(false);
+  protected readonly erreur = signal('');
+  protected readonly envoi = signal(false);
+
+  protected readonly formulaire = inject(NonNullableFormBuilder).group({
+    // 16 chiffres, avec ou sans espaces
+    numero: ['', [Validators.required, Validators.pattern(/^\s*(\d\s?){16}\s*$/)]],
+    expiration: ['', [Validators.required, Validators.pattern(/^(0[1-9]|1[0-2])\/\d{2}$/)]],
+    cvv: ['', [Validators.required, Validators.pattern(/^\d{3}$/)]],
+  });
+
+  ngOnInit(): void {
+    this.api.lireCommande(this.orderId()).subscribe({
+      next: (commande) => this.commande.set(commande),
+      error: (e: HttpErrorResponse) => {
+        if (e.status === 404 || e.status === 400) {
+          this.introuvable.set(true);
+        } else {
+          this.erreur.set('La boutique ne répond pas. Réessayez plus tard.');
+        }
+      },
+    });
+  }
+
+  protected invalide(champ: 'numero' | 'expiration' | 'cvv'): boolean {
+    const controle = this.formulaire.controls[champ];
+    return controle.touched && controle.invalid;
+  }
+
+  protected payer(): void {
+    // Un double clic n'envoie qu'une seule demande
+    if (this.envoi() || this.formulaire.invalid) {
+      return;
+    }
+    const { numero, expiration, cvv } = this.formulaire.getRawValue();
+    const [mois, annee] = expiration.split('/');
+    const carte = { pan: numero.replace(/\s/g, ''), expiry: `20${annee}-${mois}`, cvv };
+
+    this.envoi.set(true);
+    this.erreur.set('');
+    // La carte ne reste pas dans la page une fois envoyée
+    this.formulaire.reset();
+
+    this.api.payer(this.orderId(), carte).subscribe({
+      next: (paiement) =>
+        this.router.navigate(['/paiement', paiement.transactionId], { replaceUrl: true }),
+      error: (e: HttpErrorResponse) => {
+        this.erreur.set(
+          e.status === 400
+            ? 'Les informations de la carte sont incorrectes.'
+            : 'Pas de réponse. Vous pouvez réessayer, la commande ne sera pas payée deux fois.',
+        );
+        this.envoi.set(false);
+      },
+    });
+  }
 }

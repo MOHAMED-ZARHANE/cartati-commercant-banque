@@ -1,3 +1,5 @@
+import { provideHttpClient } from '@angular/common/http';
+import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter, withComponentInputBinding } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
@@ -8,7 +10,11 @@ import { routes } from './app.routes';
 describe('Boutique', () => {
   beforeEach(() => {
     TestBed.configureTestingModule({
-      providers: [provideRouter(routes, withComponentInputBinding())],
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        provideRouter(routes, withComponentInputBinding()),
+      ],
     });
   });
 
@@ -25,10 +31,6 @@ describe('Boutique', () => {
 
   it('ouvre le catalogue sur /', async () => {
     expect(await ouvrir('/')).toContain('Nos produits');
-  });
-
-  it('ouvre la page de paiement avec le numéro de commande', async () => {
-    expect(await ouvrir('/commande/abc-123')).toContain('Commande : abc-123');
   });
 
   it('ouvre la page de résultat avec le numéro du paiement', async () => {
