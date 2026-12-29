@@ -2,11 +2,15 @@
 
 Dépôt de l'équipe A pour le projet CARTATI : le commerçant et sa banque.
 
-Pour l'instant il y a surtout le socle donné par le prof :
+Le socle donné par le prof :
 
 - `discovery-service` (port 8761) : l'annuaire Eureka
 - `gateway-service` (port 8080) : l'entrée, elle envoie les requêtes au bon service
 - `user-service` (port 8081) : les utilisateurs et la connexion
+
+Notre service :
+
+- `acquirer-service` (port 8070) : la boutique. Il crée le `transactionId` et envoie les paiements au switch de l'équipe B
 
 ## Lancer le projet
 
@@ -33,13 +37,21 @@ Get-Content .env | Where-Object { $_ -match '^[A-Z_]+=' } | ForEach-Object { $n,
 mvn -pl user-service spring-boot:run
 ```
 
+Pareil pour `acquirer-service`, avec le `.env` chargé :
+
+```powershell
+mvn -pl acquirer-service spring-boot:run
+```
+
+Il appelle le switch sur http://localhost:8090. Si le switch est éteint, les paiements restent `EN_ATTENTE`, c'est normal.
+
 Et la gateway :
 
 ```powershell
 mvn -pl gateway-service spring-boot:run
 ```
 
-Après 30 secondes environ, on doit voir `USER-SERVICE` et `GATEWAY-SERVICE` sur http://localhost:8761.
+Après 30 secondes environ, on doit voir `USER-SERVICE`, `ACQUIRER-SERVICE` et `GATEWAY-SERVICE` sur http://localhost:8761.
 
 Si le port 8080 est déjà pris (chez moi c'est Oracle), on lance la gateway sur un autre port :
 

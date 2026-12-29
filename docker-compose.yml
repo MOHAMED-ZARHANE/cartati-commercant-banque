@@ -1,4 +1,4 @@
-# Base de données du socle. Les services se lancent avec Maven (voir README).
+# Une base par service. Les services se lancent avec Maven (voir README).
 services:
   postgres:
     image: postgres:16
@@ -11,5 +11,17 @@ services:
     volumes:
       - postgres-data:/var/lib/postgresql/data
 
+  postgres-acquirer:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: bankati_acquirer
+      POSTGRES_USER: ${DB_USERNAME:-cardflow}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD doit être défini dans .env}
+    ports:
+      - "5443:5432"
+    volumes:
+      - postgres-acquirer-data:/var/lib/postgresql/data
+
 volumes:
   postgres-data:
+  postgres-acquirer-data:
