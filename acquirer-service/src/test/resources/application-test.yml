@@ -1,0 +1,14 @@
+spring:
+  datasource:
+    url: jdbc:h2:mem:acquirer;MODE=PostgreSQL;DB_CLOSE_DELAY=-1
+    username: sa
+    password: ""
+
+eureka:
+  client:
+    enabled: false
+
+bankati:
+  switch:
+    # Court, pour que le test du délai dépassé soit rapide
+    read-timeout: 1s
