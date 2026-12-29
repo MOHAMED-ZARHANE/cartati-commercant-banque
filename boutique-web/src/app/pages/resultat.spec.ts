@@ -90,4 +90,37 @@ describe('Résultat du paiement', () => {
     await vi.advanceTimersByTimeAsync(15000);
     http.expectNone('/api/shop/payments/t1');
   });
+
+  it('ne coupe pas une réponse qui dure plus de cinq secondes', async () => {
+    vi.useFakeTimers();
+    page.detectChanges();
+    const requeteLente = http.expectOne('/api/shop/payments/t1');
+
+    await vi.advanceTimersByTimeAsync(6000);
+    http.expectNone('/api/shop/payments/t1');
+    requeteLente.flush({ ...PAIEMENT, status: 'EN_ATTENTE' });
+    page.detectChanges();
+
+    await vi.advanceTimersByTimeAsync(4999);
+    http.expectNone('/api/shop/payments/t1');
+    await vi.advanceTimersByTimeAsync(1);
+    http.expectOne('/api/shop/payments/t1').flush({ ...PAIEMENT, status: 'AUTORISEE' });
+    page.detectChanges();
+
+    expect(page.nativeElement.textContent).toContain('Paiement accepté');
+  });
+
+  it('signale un paiement introuvable au lieu d’une coupure réseau', async () => {
+    vi.useFakeTimers();
+    page.detectChanges();
+    http
+      .expectOne('/api/shop/payments/t1')
+      .flush({ code: 'UNKNOWN_RESOURCE' }, { status: 404, statusText: 'Not Found' });
+    page.detectChanges();
+
+    expect(page.nativeElement.textContent).toContain('Paiement introuvable');
+    expect(page.nativeElement.textContent).not.toContain('Connexion interrompue');
+    await vi.advanceTimersByTimeAsync(15000);
+    http.expectNone('/api/shop/payments/t1');
+  });
 });

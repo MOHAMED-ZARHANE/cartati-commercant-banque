@@ -1,6 +1,7 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { Component, OnDestroy, OnInit, inject, input, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { Subscription, catchError, concat, filter, of, switchMap, takeWhile, timer } from 'rxjs';
+import { EMPTY, Observable, Subscription, catchError, expand, of, switchMap, timer } from 'rxjs';
 
 import { DirhamsPipe } from '../dirhams.pipe';
 import { BoutiqueApi, Paiement } from '../services/boutique-api';
@@ -72,25 +73,37 @@ export class ResultatPage implements OnInit, OnDestroy {
 
   ngOnInit(): void {
     const transactionId = this.transactionId();
-    this.abonnement = concat(of(0), timer(5000, 5000))
+    this.abonnement = this.lirePaiement(transactionId)
       .pipe(
-        switchMap(() =>
-          this.api.lirePaiement(transactionId).pipe(
-            catchError(() => {
-              this.erreur.set('Connexion interrompue. Je continue à vérifier le paiement automatiquement.');
-              return of(null);
-            }),
-          ),
-        ),
-        filter((paiement): paiement is Paiement => paiement !== null),
-        takeWhile((paiement) => paiement.status === 'EN_ATTENTE', true),
+        expand((paiement) => {
+          if (paiement === undefined || (paiement !== null && paiement.status !== 'EN_ATTENTE')) {
+            return EMPTY;
+          }
+          // Attendre 5 secondes après la fin de la réponse : une requête lente n’est jamais annulée.
+          return timer(5000).pipe(switchMap(() => this.lirePaiement(transactionId)));
+        }),
       )
       .subscribe({
         next: (paiement) => {
-          this.paiement.set(paiement);
-          this.erreur.set('');
+          if (paiement !== null && paiement !== undefined) {
+            this.paiement.set(paiement);
+            this.erreur.set('');
+          }
         },
       });
+  }
+
+  private lirePaiement(transactionId: string): Observable<Paiement | null | undefined> {
+    return this.api.lirePaiement(transactionId).pipe(
+      catchError((erreur: unknown) => {
+        if (erreur instanceof HttpErrorResponse && erreur.status === 404) {
+          this.erreur.set('Paiement introuvable. Vérifiez le lien ou recommencez le paiement.');
+          return of(undefined);
+        }
+        this.erreur.set('Connexion interrompue. Je continue à vérifier le paiement automatiquement.');
+        return of(null);
+      }),
+    );
   }
 
   ngOnDestroy(): void {
