@@ -54,8 +54,8 @@ services:
     rootDir: boutique-web
     buildCommand: npm ci && npm run build
     staticPublishPath: dist/boutique-web/browser
-    # Se met à jour seulement si le pipeline est vert
-    autoDeployTrigger: checksPass
+    # C'est le pipeline qui demande la mise à jour, quand les tests sont verts
+    autoDeployTrigger: 'off'
     envVars:
       - key: NODE_VERSION
         value: '22'

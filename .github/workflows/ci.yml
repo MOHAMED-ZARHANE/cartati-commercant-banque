@@ -96,7 +96,7 @@ jobs:
             ${{ env.IMAGE }}:${{ github.sha }}
             ${{ env.IMAGE }}:latest
 
-      - name: Déployer sur Render
+      - name: Déployer le service sur Render
         if: github.ref == 'refs/heads/main'
         env:
           RENDER_DEPLOY_HOOK: ${{ secrets.RENDER_DEPLOY_HOOK }}
@@ -108,3 +108,15 @@ jobs:
           version=$(printf '%s' "$IMAGE:$GITHUB_SHA" | jq -sRr @uri)
           curl -fsS -o /dev/null -X POST "$RENDER_DEPLOY_HOOK&imgURL=$version"
           echo "Render déploie la version $GITHUB_SHA"
+
+      - name: Déployer la boutique sur Render
+        if: github.ref == 'refs/heads/main'
+        env:
+          RENDER_DEPLOY_HOOK_BOUTIQUE: ${{ secrets.RENDER_DEPLOY_HOOK_BOUTIQUE }}
+        run: |
+          if [ -z "$RENDER_DEPLOY_HOOK_BOUTIQUE" ]; then
+            echo "::warning::Pas de secret RENDER_DEPLOY_HOOK_BOUTIQUE, la boutique n'est pas déployée"
+            exit 0
+          fi
+          curl -fsS -o /dev/null -X POST "$RENDER_DEPLOY_HOOK_BOUTIQUE&ref=$GITHUB_SHA"
+          echo "Render reconstruit la boutique, version $GITHUB_SHA"

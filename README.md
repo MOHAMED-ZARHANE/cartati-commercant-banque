@@ -72,12 +72,14 @@ Pas besoin de Docker pour ça, les tests ont leur propre base en mémoire. GitHu
 Quand une pull request est fusionnée dans `main` et que les tests sont verts :
 
 1. GitHub met le service testé dans une image Docker et la publie sur `ghcr.io/mohamed-zarhane/cartati-acquirer-service`, avec le numéro du commit comme version.
-2. GitHub prévient Render, qui lance la nouvelle version.
-3. Render reconstruit aussi la boutique.
+2. GitHub prévient Render, qui lance la nouvelle version du service.
+3. GitHub prévient aussi Render pour la boutique, qui est reconstruite.
 
 Si un test est rouge, rien n'est publié et le site garde l'ancienne version.
 
 Tout ce que Render doit créer est dans `render.yaml` : la base, le service et la boutique. Les mots de passe n'y sont pas, c'est Render qui les crée.
+
+GitHub prévient Render avec deux liens secrets, rangés dans les secrets du dépôt : `RENDER_DEPLOY_HOOK` pour le service et `RENDER_DEPLOY_HOOK_BOUTIQUE` pour la boutique.
 
 | Variable | Rôle |
 |---|---|
