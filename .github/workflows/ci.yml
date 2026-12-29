@@ -25,3 +25,28 @@ jobs:
       # Les tests utilisent une base H2 en mémoire, pas besoin de PostgreSQL ici
       - name: Compiler et lancer les tests
         run: mvn -B clean verify
+
+  boutique:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: boutique-web
+    steps:
+      - name: Récupérer le code
+        uses: actions/checkout@v7
+
+      - name: Installer Node 22
+        uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: boutique-web/package-lock.json
+
+      - name: Installer les bibliothèques
+        run: npm ci
+
+      - name: Compiler la boutique
+        run: npm run build
+
+      - name: Lancer les tests
+        run: npm test -- --watch=false
