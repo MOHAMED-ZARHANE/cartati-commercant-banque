@@ -1,5 +1,5 @@
 import { provideHttpClient } from '@angular/common/http';
-import { provideHttpClientTesting } from '@angular/common/http/testing';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter, withComponentInputBinding } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
@@ -18,8 +18,14 @@ describe('Boutique', () => {
     });
   });
 
+  afterEach(() => TestBed.inject(HttpTestingController).verify());
+
   async function ouvrir(adresse: string): Promise<string> {
     const page = await RouterTestingHarness.create(adresse);
+    if (adresse === '/' || adresse === '/page-inconnue') {
+      TestBed.inject(HttpTestingController).expectOne('/api/shop/products').flush([]);
+      page.detectChanges();
+    }
     return page.routeNativeElement?.textContent ?? '';
   }
 
@@ -33,8 +39,24 @@ describe('Boutique', () => {
     expect(await ouvrir('/')).toContain('Nos produits');
   });
 
-  it('ouvre la page de résultat avec le numéro du paiement', async () => {
-    expect(await ouvrir('/paiement/xyz-789')).toContain('Paiement : xyz-789');
+  it('lit le paiement et affiche son résultat', async () => {
+    const page = await RouterTestingHarness.create('/paiement/xyz-789');
+    TestBed.inject(HttpTestingController)
+      .expectOne('/api/shop/payments/xyz-789')
+      .flush({
+        transactionId: 'xyz-789',
+        orderId: 'commande-1',
+        status: 'AUTORISEE',
+        amount: 19990,
+        maskedPan: '999901******0011',
+        authorizationCode: 'A1B2C3',
+        updatedAt: '2026-12-29T10:16:10Z',
+      });
+    page.detectChanges();
+
+    expect(page.routeNativeElement?.textContent).toContain('Paiement accepté');
+    expect(page.routeNativeElement?.textContent).toContain('999901******0011');
+    expect(page.routeNativeElement?.textContent).toContain('xyz-789');
   });
 
   it('revient au catalogue si la page est inconnue', async () => {

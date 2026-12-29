@@ -1,28 +1,8 @@
-import { Component, OnDestroy, OnInit, input, signal } from '@angular/core';
+import { Component, OnDestroy, OnInit, inject, input, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
+import { EMPTY, Subscription, expand, switchMap, timer } from 'rxjs';
 
-type StatutPaiement = 'AUTORISEE' | 'CAPTUREE' | 'REFUSEE' | 'EN_ATTENTE' | 'ANNULEE';
-
-interface Paiement {
-  transactionId: string;
-  orderId: string;
-  status: StatutPaiement;
-  amount: number;
-  maskedPan?: string;
-  authorizationCode?: string;
-  refusalCode?: string;
-}
-
-// Changer le statut ici pour vérifier manuellement les quatre affichages.
-// Quand CFL-35 sera disponible dans main, cette fausse donnée sera remplacée par le GET du contrat.
-const FAUX_PAIEMENT: Paiement = {
-  transactionId: '7f3a1c52-2f0e-4b6d-9f57-0c1f5a4e8d21',
-  orderId: '5c8f7a10-3b1e-4f0a-8d4c-2a6b9e1f7d33',
-  status: 'AUTORISEE',
-  amount: 19990,
-  maskedPan: '999901******0011',
-  authorizationCode: 'A1B2C3',
-};
+import { BoutiqueApi, Paiement } from '../services/boutique-api';
 
 const PHRASES_REFUS: Record<string, string> = {
   SOLDE_INSUFFISANT: 'Le solde du compte est insuffisant.',
@@ -40,6 +20,10 @@ const PHRASES_REFUS: Record<string, string> = {
   imports: [RouterLink],
   template: `
     <h1>Résultat du paiement</h1>
+
+    @if (erreur()) {
+      <p class="erreur" role="alert">{{ erreur() }}</p>
+    }
 
     @if (paiement(); as paiement) {
       <section class="carte-resultat" aria-live="polite" [attr.aria-busy]="paiement.status === 'EN_ATTENTE'">
@@ -59,14 +43,19 @@ const PHRASES_REFUS: Record<string, string> = {
           <p class="etiquette attente">Paiement en attente</p>
           <p>Ne payez pas une deuxième fois.</p>
           <p class="secondaire">La page vérifie automatiquement le statut du paiement.</p>
-        } @else {
+        } @else if (paiement.status === 'ANNULEE') {
           <p class="etiquette annule">Paiement annulé</p>
           <p>Vous n’êtes pas débité.</p>
           <a class="bouton" [routerLink]="['/commande', paiement.orderId]">Réessayer</a>
+        } @else {
+          <p class="etiquette rembourse">Paiement remboursé</p>
+          <p>Le montant de ce paiement a été remboursé.</p>
         }
 
         <p class="reference">Référence : {{ paiement.transactionId }}</p>
       </section>
+    } @else if (!erreur()) {
+      <p>Chargement du paiement…</p>
     }
   `,
   styleUrl: './resultat.css',
@@ -75,15 +64,31 @@ export class ResultatPage implements OnInit, OnDestroy {
   /** Vient de l’adresse /paiement/:transactionId. */
   readonly transactionId = input.required<string>();
   readonly paiement = signal<Paiement | null>(null);
+  readonly erreur = signal('');
 
-  private pollingTimer: ReturnType<typeof setInterval> | null = null;
+  private abonnement: Subscription | null = null;
+  private readonly api = inject(BoutiqueApi);
 
   ngOnInit(): void {
-    this.chargerPaiement();
+    const transactionId = this.transactionId();
+    this.abonnement = this.api
+      .lirePaiement(transactionId)
+      .pipe(
+        expand((paiement) =>
+          paiement.status === 'EN_ATTENTE'
+            ? timer(5000).pipe(switchMap(() => this.api.lirePaiement(transactionId)))
+            : EMPTY,
+        ),
+      )
+      .subscribe({
+        next: (paiement) => this.paiement.set(paiement),
+        error: () =>
+          this.erreur.set('Le statut ne peut pas être vérifié. Ne payez pas une deuxième fois; rechargez cette page.'),
+      });
   }
 
   ngOnDestroy(): void {
-    this.arreterPolling();
+    this.abonnement?.unsubscribe();
   }
 
   formaterMontant(centimes: number): string {
@@ -92,26 +97,5 @@ export class ResultatPage implements OnInit, OnDestroy {
 
   phraseRefus(code?: string): string {
     return (code && PHRASES_REFUS[code]) || 'Le paiement n’a pas été accepté. Réessayez plus tard.';
-  }
-
-  private chargerPaiement(): void {
-    // Donnée de démonstration pour CFL-37. Elle ne contient jamais de numéro de carte complet.
-    const paiement = { ...FAUX_PAIEMENT, transactionId: this.transactionId() };
-    this.paiement.set(paiement);
-
-    if (paiement.status === 'EN_ATTENTE') {
-      if (this.pollingTimer === null) {
-        this.pollingTimer = setInterval(() => this.chargerPaiement(), 5000);
-      }
-    } else {
-      this.arreterPolling();
-    }
-  }
-
-  private arreterPolling(): void {
-    if (this.pollingTimer !== null) {
-      clearInterval(this.pollingTimer);
-      this.pollingTimer = null;
-    }
   }
 }
