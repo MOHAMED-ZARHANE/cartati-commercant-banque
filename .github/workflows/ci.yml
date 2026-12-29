@@ -26,6 +26,14 @@ jobs:
       - name: Compiler et lancer les tests
         run: mvn -B clean verify
 
+      - name: Garder le service compilé pour l'image
+        uses: actions/upload-artifact@v7
+        with:
+          name: acquirer-service
+          path: acquirer-service/target/acquirer-service-*.jar
+          if-no-files-found: error
+          retention-days: 1
+
   boutique:
     runs-on: ubuntu-latest
     defaults:
@@ -50,3 +58,53 @@ jobs:
 
       - name: Lancer les tests
         run: npm test -- --watch=false
+
+  # Si un des deux travaux au-dessus est rouge, celui-ci ne démarre pas : rien n'est publié
+  image:
+    needs: [build, boutique]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/mohamed-zarhane/cartati-acquirer-service
+    steps:
+      - name: Récupérer le code
+        uses: actions/checkout@v7
+
+      - name: Reprendre le service testé
+        uses: actions/download-artifact@v8
+        with:
+          name: acquirer-service
+          path: acquirer-service/target
+
+      - name: Se connecter au registre de GitHub
+        if: github.ref == 'refs/heads/main'
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # Sur une pull request on construit seulement. Sur main on publie, avec le numéro du commit comme version.
+      - name: Construire et publier l'image
+        uses: docker/build-push-action@v7
+        with:
+          context: acquirer-service
+          push: ${{ github.ref == 'refs/heads/main' }}
+          tags: |
+            ${{ env.IMAGE }}:${{ github.sha }}
+            ${{ env.IMAGE }}:latest
+
+      - name: Déployer sur Render
+        if: github.ref == 'refs/heads/main'
+        env:
+          RENDER_DEPLOY_HOOK: ${{ secrets.RENDER_DEPLOY_HOOK }}
+        run: |
+          if [ -z "$RENDER_DEPLOY_HOOK" ]; then
+            echo "::warning::Pas de secret RENDER_DEPLOY_HOOK, l'image est publiée mais pas déployée"
+            exit 0
+          fi
+          version=$(printf '%s' "$IMAGE:$GITHUB_SHA" | jq -sRr @uri)
+          curl -fsS -o /dev/null -X POST "$RENDER_DEPLOY_HOOK&imgURL=$version"
+          echo "Render déploie la version $GITHUB_SHA"
