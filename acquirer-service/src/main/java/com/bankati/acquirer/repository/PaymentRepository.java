@@ -1,6 +1,8 @@
 package com.bankati.acquirer.repository;
 
+import java.time.Instant;
 import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -20,4 +22,6 @@ public interface PaymentRepository extends JpaRepository<Payment, UUID> {
 
     Optional<Payment> findFirstByOrderIdAndStatusNotInOrderByCreatedAtDesc(UUID orderId,
                                                                            Collection<TransactionStatus> excluded);
+
+    List<Payment> findByStatusAndNextCheckAtLessThanEqualOrderByNextCheckAt(TransactionStatus status, Instant now);
 }

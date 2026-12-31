@@ -16,11 +16,9 @@ import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.http.MediaType;
-import org.springframework.jdbc.core.JdbcTemplate;
 
 import com.bankati.acquirer.PaymentTestBase;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -31,9 +29,6 @@ import com.github.tomakehurst.wiremock.http.Fault;
 /** Paiement complet, du navigateur jusqu'au switch. */
 @ExtendWith(OutputCaptureExtension.class)
 class PaymentIntegrationTest extends PaymentTestBase {
-
-    @Autowired
-    private JdbcTemplate jdbc;
 
     @Test
     void payment_is_accepted_after_the_otp() throws Exception {

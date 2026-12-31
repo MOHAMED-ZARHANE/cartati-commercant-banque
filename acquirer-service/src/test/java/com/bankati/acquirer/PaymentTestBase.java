@@ -7,11 +7,14 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.util.UUID;
+
 import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -35,6 +38,7 @@ public abstract class PaymentTestBase {
 
     protected static final String AUTHENTICATIONS = "/internal/authentications";
     protected static final String AUTHORIZATIONS = "/internal/authorizations";
+    protected static final String CANCELLATIONS = "/internal/cancellations";
     protected static final String AUTHENTICATION_ID = "2b7e1516-28ae-42a6-8bf7-158809cf4f3c";
     protected static final String PAN = "9999010000000011";
     protected static final String CARD = "{\"pan\":\"" + PAN + "\",\"expiry\":\"2029-05\",\"cvv\":\"739\"}";
@@ -53,6 +57,8 @@ public abstract class PaymentTestBase {
     protected MockMvc mvc;
     @Autowired
     protected ObjectMapper objectMapper;
+    @Autowired
+    protected JdbcTemplate jdbc;
 
     @DynamicPropertySource
     static void switchUrl(DynamicPropertyRegistry registry) {
@@ -81,6 +87,31 @@ public abstract class PaymentTestBase {
     protected static ResponseDefinitionBuilder refused(String code) {
         return okJson("{" + SAME_ID + ",\"status\":\"REFUSEE\",\"refusalCode\":\"" + code + "\","
                 + "\"decidedAt\":\"2026-12-29T10:15:30Z\"}");
+    }
+
+    /** L'état d'un paiement chez le switch. */
+    protected static void switchKnows(JsonNode payment, String fields) {
+        String id = payment.get("transactionId").asText();
+        SWITCH.stubFor(WireMock.get("/internal/transactions/" + id).willReturn(okJson("{\"transactionId\":\"" + id
+                + "\"," + fields + ",\"refundedTotal\":0,\"updatedAt\":\"2026-12-31T10:15:30Z\"}")));
+    }
+
+    protected static ResponseDefinitionBuilder cancelled() {
+        return okJson("{" + SAME_ID + ",\"status\":\"ANNULEE\",\"transactionKnown\":true}");
+    }
+
+    /** Vieillit un paiement, pour ne pas attendre vraiment 10 minutes dans un test. */
+    protected void timePasses(JsonNode payment, int seconds) {
+        jdbc.update("""
+                update payments set next_check_at = dateadd(second, ?, next_check_at),
+                                    authorization_requested_at = dateadd(second, ?, authorization_requested_at)
+                where transaction_id = ?""",
+                -seconds, -seconds, UUID.fromString(payment.get("transactionId").asText()));
+    }
+
+    protected JsonNode find(JsonNode payment) throws Exception {
+        return read(mvc.perform(get("/api/shop/payments/{id}", payment.get("transactionId").asText()))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray());
     }
 
     protected String firstProductId() throws Exception {

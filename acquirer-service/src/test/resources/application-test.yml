@@ -12,3 +12,5 @@ bankati:
   switch:
     # Court, pour que le test du délai dépassé soit rapide
     read-timeout: 1s
+  # Jamais tout seul pendant les tests : ils lancent le contrôle eux-mêmes
+  pending-check-every: PT24H
