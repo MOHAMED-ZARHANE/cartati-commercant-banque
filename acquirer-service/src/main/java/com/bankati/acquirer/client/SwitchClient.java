@@ -95,7 +95,12 @@ public class SwitchClient {
             return Optional.of(body);
         } catch (RestClientResponseException ex) {
             // Pas de ex.getMessage() : il contient la réponse complète, qui peut répéter la carte
-            log.warn("Erreur du switch sur {} : HTTP {}", path, ex.getStatusCode().value());
+            if (ex.getStatusCode().value() == HttpStatus.CONFLICT.value()) {
+                // Le switch connaît déjà ce transactionId avec un autre contenu. Ce n'est jamais normal
+                log.error("Conflit avec le switch sur {} : HTTP 409", path);
+            } else {
+                log.warn("Erreur du switch sur {} : HTTP {}", path, ex.getStatusCode().value());
+            }
             return ex.getStatusCode().value() == HttpStatus.NOT_FOUND.value() ? whenNotFound : Optional.empty();
         } catch (RestClientException ex) {
             log.warn("Pas de réponse du switch sur {} : {}", path, ex.getClass().getSimpleName());

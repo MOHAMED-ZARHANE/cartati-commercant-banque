@@ -21,6 +21,7 @@ import com.bankati.acquirer.domain.PurchaseOrder;
 import com.bankati.acquirer.domain.TransactionStatus;
 import com.bankati.acquirer.exception.NotFoundException;
 import com.bankati.acquirer.repository.PaymentRepository;
+import com.bankati.acquirer.repository.PurchaseOrderRepository;
 
 /**
  * Tout ce qui écrit un paiement en base.
@@ -37,26 +38,34 @@ public class PaymentStore {
     private static final Set<TransactionStatus> RETRY_ALLOWED =
             Set.of(TransactionStatus.REFUSEE, TransactionStatus.ANNULEE);
 
+    /** isNew est vrai pour une seule demande : c'est elle qui appelle le switch. */
+    public record Started(Payment payment, boolean isNew) {
+    }
+
+    private final PurchaseOrderRepository orders;
     private final PaymentRepository payments;
 
-    public PaymentStore(PaymentRepository payments) {
+    public PaymentStore(PurchaseOrderRepository orders, PaymentRepository payments) {
+        this.orders = orders;
         this.payments = payments;
     }
 
+    /**
+     * Donne le paiement en cours ou réussi de la commande, ou en crée un.
+     * Sans le verrou, deux clics au même instant liraient tous les deux « pas encore payé ».
+     */
     @Transactional
-    public Payment create(PurchaseOrder order, String pan) {
-        return payments.save(new Payment(order, pan));
+    public Started findOrCreate(UUID orderId, String pan) {
+        PurchaseOrder order = orders.findWithLockById(orderId)
+                .orElseThrow(() -> new NotFoundException("Commande", orderId));
+        return payments.findFirstByOrderIdAndStatusNotInOrderByCreatedAtDesc(orderId, RETRY_ALLOWED)
+                .map(current -> new Started(current, false))
+                .orElseGet(() -> new Started(payments.save(new Payment(order, pan)), true));
     }
 
     @Transactional(readOnly = true)
     public Payment get(UUID transactionId) {
         return payments.findById(transactionId).orElseThrow(() -> unknown(transactionId));
-    }
-
-    /** Le paiement en cours ou réussi de cette commande, s'il y en a un. */
-    @Transactional(readOnly = true)
-    public Optional<Payment> findCurrent(UUID orderId) {
-        return payments.findFirstByOrderIdAndStatusNotInOrderByCreatedAtDesc(orderId, RETRY_ALLOWED);
     }
 
     /** Vrai une seule fois par paiement : un double clic n'envoie pas deux autorisations. */

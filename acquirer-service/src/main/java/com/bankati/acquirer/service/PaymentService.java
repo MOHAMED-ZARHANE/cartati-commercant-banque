@@ -1,7 +1,6 @@
 package com.bankati.acquirer.service;
 
 import java.time.Instant;
-import java.util.Optional;
 import java.util.UUID;
 
 import org.slf4j.Logger;
@@ -16,12 +15,9 @@ import com.bankati.acquirer.client.SwitchClient;
 import com.bankati.acquirer.client.SwitchMerchant;
 import com.bankati.acquirer.domain.Money;
 import com.bankati.acquirer.domain.Payment;
-import com.bankati.acquirer.domain.PurchaseOrder;
 import com.bankati.acquirer.dto.CardRequest;
 import com.bankati.acquirer.dto.PaymentResponse;
 import com.bankati.acquirer.exception.InvalidTransitionException;
-import com.bankati.acquirer.exception.NotFoundException;
-import com.bankati.acquirer.repository.PurchaseOrderRepository;
 
 /**
  * Le paiement en ligne, en deux étapes :
@@ -38,15 +34,13 @@ public class PaymentService {
     private static final Logger log = LoggerFactory.getLogger(PaymentService.class);
     private static final String CURRENCY = "MAD";
 
-    private final PurchaseOrderRepository orders;
     private final PaymentStore store;
     private final SwitchClient switchClient;
     private final SwitchMerchant merchant;
     private final String otpPageUrl;
 
-    public PaymentService(PurchaseOrderRepository orders, PaymentStore store, SwitchClient switchClient,
-                          SwitchMerchant merchant, @Value("${bankati.otp-page-url}") String otpPageUrl) {
-        this.orders = orders;
+    public PaymentService(PaymentStore store, SwitchClient switchClient, SwitchMerchant merchant,
+                          @Value("${bankati.otp-page-url}") String otpPageUrl) {
         this.store = store;
         this.switchClient = switchClient;
         this.merchant = merchant;
@@ -54,17 +48,12 @@ public class PaymentService {
     }
 
     public PaymentResponse pay(UUID orderId, CardRequest card) {
-        PurchaseOrder order = orders.findById(orderId)
-                .orElseThrow(() -> new NotFoundException("Commande", orderId));
-
-        // Une commande a un seul paiement à la fois. Le cas de deux clics au même instant est dans CFL-47.
-        Optional<Payment> current = store.findCurrent(orderId);
-        if (current.isPresent()) {
-            return toResponse(current.get());
-        }
-
         // Enregistré avant l'envoi : si le service s'arrête, on garde une trace du paiement
-        Payment payment = store.create(order, card.pan());
+        PaymentStore.Started started = store.findOrCreate(orderId, card.pan());
+        Payment payment = started.payment();
+        if (!started.isNew()) {
+            return toResponse(payment);
+        }
         try (var ignored = MDC.putCloseable("transactionId", payment.getTransactionId().toString())) {
             log.info("Paiement créé pour la commande {}, envoi au switch", orderId);
             return switchClient.authenticate(new AuthenticationRequest(payment.getTransactionId(),

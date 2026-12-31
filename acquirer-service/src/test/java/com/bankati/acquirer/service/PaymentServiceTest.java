@@ -58,7 +58,7 @@ class PaymentServiceTest {
     @BeforeEach
     void setUp() {
         SwitchMerchant merchant = new SwitchMerchant(UUID.randomUUID(), "Boutique Maroua", "MA");
-        service = new PaymentService(orders, new PaymentStore(payments), switchClient, merchant, "http://banque/otp/");
+        service = new PaymentService(new PaymentStore(orders, payments), switchClient, merchant, "http://banque/otp/");
         Product product = new Product("Coussin", "En laine", new BigDecimal("199.90"));
         order = new PurchaseOrder(List.of(new OrderLine(product, 2)));
     }
@@ -123,7 +123,7 @@ class PaymentServiceTest {
         payment.refuse(RefusalCode.OTP_INVALIDE);
 
         // Même si une réponse « acceptée » arrive en retard
-        new PaymentStore(payments).apply(new AuthorizationResponse(
+        new PaymentStore(orders, payments).apply(new AuthorizationResponse(
                 payment.getTransactionId(), AuthorizationResponse.Status.AUTORISEE, "A1B2C3", null));
         assertThat(payment.getStatus()).isEqualTo(TransactionStatus.REFUSEE);
 
@@ -142,14 +142,14 @@ class PaymentServiceTest {
 
     @Test
     void unknown_order_is_not_sent_to_the_switch() {
-        when(orders.findById(ORDER_ID)).thenReturn(Optional.empty());
+        when(orders.findWithLockById(ORDER_ID)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.pay(ORDER_ID, CARD)).isInstanceOf(NotFoundException.class);
         verify(switchClient, never()).authenticate(any());
     }
 
     private void orderExists() {
-        when(orders.findById(ORDER_ID)).thenReturn(Optional.of(order));
+        when(orders.findWithLockById(ORDER_ID)).thenReturn(Optional.of(order));
     }
 
     private Payment paymentIsSaved() {
