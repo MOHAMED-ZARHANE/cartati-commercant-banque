@@ -5,11 +5,16 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.util.List;
 
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 
 import com.atlassian.oai.validator.model.SimpleRequest;
 import com.atlassian.oai.validator.model.SimpleResponse;
 import com.bankati.acquirer.PaymentTestBase;
+import com.bankati.acquirer.service.PendingPaymentChecker;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.github.tomakehurst.wiremock.client.WireMock;
 import com.github.tomakehurst.wiremock.stubbing.ServeEvent;
+import com.github.tomakehurst.wiremock.verification.LoggedRequest;
 
 /**
  * Compare les messages que nous envoyons vraiment avec le contrat de l'équipe B (switch-api.yaml).
@@ -18,6 +23,9 @@ import com.github.tomakehurst.wiremock.stubbing.ServeEvent;
 class SwitchContractTest extends PaymentTestBase {
 
     private static final Contract SWITCH_API = new Contract("switch-api.yaml");
+
+    @Autowired
+    private PendingPaymentChecker checker;
 
     @Test
     void messages_of_an_accepted_payment_respect_the_contract() throws Exception {
@@ -37,20 +45,40 @@ class SwitchContractTest extends PaymentTestBase {
         checkMessages(2);
     }
 
+    @Test
+    void messages_after_a_lost_answer_respect_the_contract() throws Exception {
+        jdbc.update("delete from payments");
+        switchAsksForOtp();
+        switchAnswers(AUTHORIZATIONS, WireMock.aResponse().withStatus(202)
+                .withHeader("Content-Type", "application/json").withBody("{" + SAME_ID + ",\"status\":\"EN_ATTENTE\"}"));
+        switchAnswers(CANCELLATIONS, cancelled());
+        JsonNode known = pay(createOrder(1));
+        JsonNode abandoned = pay(createOrder(1));
+        confirm(known);
+        switchKnows(known, "\"status\":\"AUTORISEE\",\"authorizationCode\":\"A1B2C3\"");
+        timePasses(known, 6);
+        timePasses(abandoned, 601);
+
+        checker.checkAll();
+
+        // 2 authentifications, 1 autorisation, 1 lecture chez le switch et 1 annulation
+        checkMessages(5);
+    }
+
     private static void checkMessages(int expected) {
         List<ServeEvent> messages = SWITCH.getAllServeEvents();
         assertThat(messages).hasSize(expected);
         for (ServeEvent message : messages) {
-            SWITCH_API.check(
-                    SimpleRequest.Builder.post(message.getRequest().getUrl())
-                            .withContentType(message.getRequest().contentTypeHeader().firstValue())
-                            .withHeader("X-Correlation-Id", message.getRequest().getHeader("X-Correlation-Id"))
-                            .withBody(message.getRequest().getBodyAsString())
-                            .build(),
-                    SimpleResponse.Builder.status(message.getResponse().getStatus())
-                            .withContentType("application/json")
-                            .withBody(message.getResponse().getBodyAsString())
-                            .build());
+            LoggedRequest sent = message.getRequest();
+            SimpleRequest.Builder request = new SimpleRequest.Builder(sent.getMethod().value(), sent.getUrl())
+                    .withHeader("X-Correlation-Id", sent.getHeader("X-Correlation-Id"));
+            if (!sent.getBodyAsString().isEmpty()) {
+                request.withContentType(sent.contentTypeHeader().firstValue()).withBody(sent.getBodyAsString());
+            }
+            SWITCH_API.check(request.build(), SimpleResponse.Builder.status(message.getResponse().getStatus())
+                    .withContentType("application/json")
+                    .withBody(message.getResponse().getBodyAsString())
+                    .build());
         }
     }
 }
