@@ -4,7 +4,7 @@ import { NonNullableFormBuilder, ReactiveFormsModule, Validators } from '@angula
 import { Router, RouterLink } from '@angular/router';
 
 import { DirhamsPipe } from '../dirhams.pipe';
-import { BoutiqueApi, Commande } from '../services/boutique-api';
+import { BoutiqueApi, Commande, Paiement } from '../services/boutique-api';
 
 @Component({
   selector: 'app-paiement',
@@ -23,6 +23,8 @@ export class PaiementPage implements OnInit {
   protected readonly introuvable = signal(false);
   protected readonly erreur = signal('');
   protected readonly envoi = signal(false);
+  protected readonly paiementOtp = signal<Paiement | null>(null);
+  protected readonly confirmationEnvoyee = signal(false);
 
   protected readonly formulaire = inject(NonNullableFormBuilder).group({
     // 16 chiffres, avec ou sans espaces
@@ -64,8 +66,14 @@ export class PaiementPage implements OnInit {
     this.formulaire.reset();
 
     this.api.payer(this.orderId(), carte).subscribe({
-      next: (paiement) =>
-        this.router.navigate(['/paiement', paiement.transactionId], { replaceUrl: true }),
+      next: (paiement) => {
+        if (paiement.status === 'EN_ATTENTE' && paiement.otpUrl) {
+          this.paiementOtp.set(paiement);
+          this.envoi.set(false);
+        } else {
+          void this.router.navigate(['/paiement', paiement.transactionId], { replaceUrl: true });
+        }
+      },
       error: (e: HttpErrorResponse) => {
         this.erreur.set(
           e.status === 400
@@ -73,6 +81,25 @@ export class PaiementPage implements OnInit {
             : 'Pas de réponse. Vous pouvez réessayer, la commande ne sera pas payée deux fois.',
         );
         this.envoi.set(false);
+      },
+    });
+  }
+
+  protected confirmerOtp(): void {
+    const paiement = this.paiementOtp();
+    if (!paiement || this.confirmationEnvoyee()) {
+      return;
+    }
+
+    // L'appel peut aboutir même si la réponse réseau se perd : ne jamais le renvoyer par double clic.
+    this.confirmationEnvoyee.set(true);
+    this.erreur.set('');
+    this.api.confirmerPaiement(paiement.transactionId).subscribe({
+      next: () => void this.router.navigate(['/paiement', paiement.transactionId], { replaceUrl: true }),
+      error: () => {
+        this.erreur.set('La confirmation n’a pas abouti. Réessayez; si la première demande a été reçue, le serveur ne renverra pas une deuxième autorisation.');
+        // Le serveur rend /confirm idempotent : réessayer est sûr si la première réponse s’est perdue.
+        this.confirmationEnvoyee.set(false);
       },
     });
   }
