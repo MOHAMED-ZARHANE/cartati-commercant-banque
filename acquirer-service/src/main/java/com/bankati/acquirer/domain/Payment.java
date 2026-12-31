@@ -38,6 +38,10 @@ public class Payment {
     @Column(name = "order_id", nullable = false, updatable = false)
     private UUID orderId;
 
+    /** La commande, tant que ce paiement compte. Unique en base : une commande n'a jamais deux paiements en cours. */
+    @Column(name = "active_order_id", unique = true)
+    private UUID activeOrderId;
+
     @Column(nullable = false, updatable = false, precision = 15, scale = 2)
     private BigDecimal amount;
 
@@ -92,6 +96,7 @@ public class Payment {
     public Payment(PurchaseOrder order, String pan) {
         this.transactionId = UUID.randomUUID();
         this.orderId = order.getId();
+        this.activeOrderId = orderId;
         this.amount = order.getTotal();
         this.maskedPan = pan.substring(0, 6) + "******" + pan.substring(12);
         this.status = TransactionStatus.EN_ATTENTE;
@@ -137,10 +142,12 @@ public class Payment {
 
     public void refuse(RefusalCode refusalCode) {
         this.refusalCode = refusalCode;
+        this.activeOrderId = null;
         changeStatus(TransactionStatus.REFUSEE);
     }
 
     public void cancel() {
+        this.activeOrderId = null;
         changeStatus(TransactionStatus.ANNULEE);
     }
 
