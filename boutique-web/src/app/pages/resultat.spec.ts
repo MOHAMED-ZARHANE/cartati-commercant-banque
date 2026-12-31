@@ -51,6 +51,22 @@ describe('Résultat du paiement', () => {
     expect(page.nativeElement.textContent).toContain('199,90 DH');
   });
 
+  it.each([
+    ['999901******0011', 'Classique'],
+    ['999902******0011', 'Prépayée'],
+    ['999903******0011', 'Virtuelle'],
+  ])('affiche le type de la carte masquée %s', (maskedPan, type) => {
+    charger('AUTORISEE', { maskedPan });
+
+    expect(page.nativeElement.textContent).toContain(`Type de carte : ${type}`);
+  });
+
+  it('n’invente pas de type si le préfixe est inconnu', () => {
+    charger('REFUSEE', { maskedPan: '888888******0011' });
+
+    expect(page.nativeElement.textContent).not.toContain('Type de carte');
+  });
+
   it('affiche clairement un paiement en attente', () => {
     charger('EN_ATTENTE');
 

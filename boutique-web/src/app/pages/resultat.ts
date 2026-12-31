@@ -17,6 +17,12 @@ const PHRASES_REFUS: Record<string, string> = {
   CARTE_INVALIDE: 'Numéro, date ou code de sécurité incorrect.',
 };
 
+const TYPES_CARTES_DEMO: Record<string, string> = {
+  '999901': 'Classique',
+  '999902': 'Prépayée',
+  '999903': 'Virtuelle',
+};
+
 @Component({
   selector: 'app-resultat',
   imports: [DirhamsPipe, RouterLink],
@@ -54,6 +60,9 @@ const PHRASES_REFUS: Record<string, string> = {
           <p>Le montant de ce paiement a été remboursé.</p>
         }
 
+        @if (typeCarte(paiement.maskedPan); as type) {
+          <p>Type de carte : {{ type }}</p>
+        }
         <p class="reference">Référence : {{ paiement.transactionId }}</p>
       </section>
     } @else if (!erreur()) {
@@ -112,5 +121,9 @@ export class ResultatPage implements OnInit, OnDestroy {
 
   phraseRefus(code?: string): string {
     return (code && PHRASES_REFUS[code]) || 'Le paiement n’a pas été accepté. Réessayez plus tard.';
+  }
+
+  typeCarte(numeroMasque?: string): string | undefined {
+    return numeroMasque ? TYPES_CARTES_DEMO[numeroMasque.slice(0, 6)] : undefined;
   }
 }
