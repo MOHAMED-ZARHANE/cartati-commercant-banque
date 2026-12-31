@@ -1,5 +1,7 @@
 package com.bankati.acquirer.service;
 
+import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -12,6 +14,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.bankati.acquirer.client.AuthenticationResponse;
 import com.bankati.acquirer.client.AuthorizationResponse;
+import com.bankati.acquirer.client.CancellationResponse;
+import com.bankati.acquirer.client.TransactionView;
 import com.bankati.acquirer.domain.Payment;
 import com.bankati.acquirer.domain.PurchaseOrder;
 import com.bankati.acquirer.domain.TransactionStatus;
@@ -66,11 +70,55 @@ public class PaymentStore {
         return true;
     }
 
+    /** Les paiements en attente qu'il est temps de contrôler. */
+    @Transactional(readOnly = true)
+    public List<UUID> findDueForCheck() {
+        return payments.findByStatusAndNextCheckAtLessThanEqualOrderByNextCheckAt(
+                        TransactionStatus.EN_ATTENTE, Instant.now())
+                .stream().map(Payment::getTransactionId).toList();
+    }
+
+    /**
+     * Commence un contrôle. Vide si le paiement a changé entre-temps, par exemple si le client vient de valider.
+     * Si aucune autorisation n'est partie, il n'y a pas de résultat à chercher : on annule tout de suite.
+     */
+    @Transactional
+    public Optional<Payment> startCheck(UUID transactionId) {
+        Payment payment = lock(transactionId);
+        if (!payment.isCheckDue()) {
+            return Optional.empty();
+        }
+        if (!payment.isAuthorizationSent() && !payment.isCancellationRequested()) {
+            cancel(payment);
+        }
+        payment.planNextCheck();
+        return Optional.of(payment);
+    }
+
+    /** Écrit en base avant l'envoi : si le service s'arrête ici, l'annulation repart au prochain contrôle. */
+    @Transactional
+    public Payment requestCancellation(UUID transactionId) {
+        Payment payment = lock(transactionId);
+        if (payment.isPending() && !payment.isCancellationRequested()) {
+            cancel(payment);
+        }
+        return payment;
+    }
+
+    private static void cancel(Payment payment) {
+        payment.requestCancellation();
+        log.info("Annulation décidée, raison {}", payment.getCancellationReason());
+    }
+
     @Transactional
     public Payment apply(AuthenticationResponse response) {
         return update(response.transactionId(), payment -> {
             switch (response.status()) {
-                case OTP_REQUIS -> payment.otpRequired(response.authenticationId());
+                case OTP_REQUIS -> {
+                    if (!payment.isCancellationRequested()) {
+                        payment.otpRequired(response.authenticationId());
+                    }
+                }
                 case REFUSEE -> payment.refuse(response.refusalCode());
             }
         });
@@ -80,11 +128,45 @@ public class PaymentStore {
     public Payment apply(AuthorizationResponse response) {
         return update(response.transactionId(), payment -> {
             switch (response.status()) {
-                case AUTORISEE -> payment.authorize(response.authorizationCode());
+                case AUTORISEE -> authorize(payment, response.authorizationCode());
                 case REFUSEE -> payment.refuse(response.refusalCode());
                 case ANNULEE -> payment.cancel();
             }
         });
+    }
+
+    @Transactional
+    public Payment apply(TransactionView view) {
+        return update(view.transactionId(), payment -> {
+            switch (view.status()) {
+                case AUTORISEE -> authorize(payment, view.authorizationCode());
+                case REFUSEE -> payment.refuse(view.refusalCode());
+                case ANNULEE -> payment.cancel();
+                case EN_ATTENTE -> { /* le switch attend encore la banque, on redemandera */ }
+                // Impossible avant notre demande de capture : on garde EN_ATTENTE et on le signale
+                case CAPTUREE, REMBOURSEE -> log.error("Statut inattendu chez le switch : {}", view.status());
+            }
+        });
+    }
+
+    @Transactional
+    public Payment apply(CancellationResponse response) {
+        return update(response.transactionId(), payment -> {
+            switch (response.status()) {
+                case ANNULEE -> payment.cancel();
+                case REFUSEE -> payment.refuse(response.refusalCode());
+                case EN_ATTENTE -> { /* la banque n'a pas encore confirmé, on redemandera */ }
+            }
+        });
+    }
+
+    /** L'annulation est plus forte : un accord qui arrive après elle ne compte plus. */
+    private static void authorize(Payment payment, String authorizationCode) {
+        if (payment.isCancellationRequested()) {
+            log.warn("Accord arrivé après l'annulation, ignoré");
+            return;
+        }
+        payment.authorize(authorizationCode);
     }
 
     /** Seul un paiement EN_ATTENTE peut changer ici : un paiement refusé ne devient jamais accepté. */

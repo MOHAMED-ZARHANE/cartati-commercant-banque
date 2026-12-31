@@ -30,6 +30,7 @@ import com.bankati.acquirer.repository.PurchaseOrderRepository;
  *   <li>{@link #confirm} demande l'autorisation, quand le client a tapé son code chez sa banque.</li>
  * </ol>
  * Sans réponse claire du switch, le paiement reste EN_ATTENTE. Il n'est jamais accepté par défaut.
+ * {@link PendingPaymentChecker} cherche ensuite le résultat.
  */
 @Service
 public class PaymentService {

@@ -54,18 +54,34 @@ public class SwitchClient {
         return send("/internal/authorizations", request.transactionId(), request, AuthorizationResponse.class);
     }
 
+    public Optional<CancellationResponse> cancel(CancellationRequest request) {
+        return send("/internal/cancellations", request.transactionId(), request, CancellationResponse.class);
+    }
+
+    /** Vide : le switch ne répond pas. S'il répond qu'il ne connaît pas ce paiement, isKnown() est faux. */
+    public Optional<TransactionView> findTransaction(UUID transactionId) {
+        String path = "/internal/transactions/" + transactionId;
+        return exchange(restClient.get().uri(path), path, transactionId, TransactionView.class,
+                Optional.of(TransactionView.unknown(transactionId)));
+    }
+
     private <T extends SwitchResponse> Optional<T> send(String path, UUID transactionId, Object request,
                                                         Class<T> responseType) {
+        return exchange(restClient.post().uri(path).body(request), path, transactionId, responseType,
+                Optional.empty());
+    }
+
+    private <T extends SwitchResponse> Optional<T> exchange(RestClient.RequestHeadersSpec<?> request, String path,
+                                                            UUID transactionId, Class<T> responseType,
+                                                            Optional<T> whenNotFound) {
         try {
-            ResponseEntity<T> response = restClient.post()
-                    .uri(path)
+            ResponseEntity<T> response = request
                     .headers(headers -> {
                         String correlationId = MDC.get(CorrelationIdFilter.MDC_KEY);
                         if (correlationId != null) {
                             headers.set(CorrelationIdFilter.HEADER, correlationId);
                         }
                     })
-                    .body(request)
                     .retrieve()
                     .toEntity(responseType);
 
@@ -80,7 +96,7 @@ public class SwitchClient {
         } catch (RestClientResponseException ex) {
             // Pas de ex.getMessage() : il contient la réponse complète, qui peut répéter la carte
             log.warn("Erreur du switch sur {} : HTTP {}", path, ex.getStatusCode().value());
-            return Optional.empty();
+            return ex.getStatusCode().value() == HttpStatus.NOT_FOUND.value() ? whenNotFound : Optional.empty();
         } catch (RestClientException ex) {
             log.warn("Pas de réponse du switch sur {} : {}", path, ex.getClass().getSimpleName());
             return Optional.empty();

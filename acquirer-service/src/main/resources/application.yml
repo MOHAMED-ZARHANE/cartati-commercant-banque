@@ -36,6 +36,8 @@ bankati:
     connect-timeout: 1s
     # Plus long que les 5 s de B vers C, pour laisser à B le temps de répondre
     read-timeout: 8s
+  # Recherche des paiements EN_ATTENTE à contrôler. PT5S = 5 secondes
+  pending-check-every: PT5S
   # Page de la banque C où le client tape son code. Adresse à confirmer avec l'équipe C.
   otp-page-url: ${OTP_PAGE_URL:http://localhost:4300/otp/}
 

@@ -43,7 +43,7 @@ Pareil pour `acquirer-service`, avec le `.env` chargé :
 mvn -pl acquirer-service spring-boot:run
 ```
 
-Il appelle le switch sur http://localhost:8090. Si le switch est éteint, les paiements restent `EN_ATTENTE`, c'est normal.
+Il appelle le switch sur http://localhost:8090. Si le switch est éteint, les paiements restent `EN_ATTENTE`, c'est normal. Le service cherche leur résultat tout seul, et les annule si le switch ne les a jamais reçus. Il ne renvoie jamais un paiement.
 
 Et la gateway :
 

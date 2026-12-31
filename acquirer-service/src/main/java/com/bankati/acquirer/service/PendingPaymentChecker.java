@@ -1,0 +1,73 @@
+package com.bankati.acquirer.service;
+
+import java.util.Optional;
+import java.util.UUID;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Component;
+
+import com.bankati.acquirer.client.CancellationRequest;
+import com.bankati.acquirer.client.SwitchClient;
+import com.bankati.acquirer.client.TransactionView;
+import com.bankati.acquirer.config.CorrelationIdFilter;
+import com.bankati.acquirer.domain.Payment;
+
+/**
+ * Réponse tardive (CFL-46) : fait sortir les paiements de EN_ATTENTE.
+ *
+ * On ne renvoie jamais l'autorisation, car la première a peut-être réservé l'argent. On demande le résultat au
+ * switch, et s'il n'a rien reçu, on annule.
+ */
+@Component
+public class PendingPaymentChecker {
+
+    private static final Logger log = LoggerFactory.getLogger(PendingPaymentChecker.class);
+
+    private final PaymentStore store;
+    private final SwitchClient switchClient;
+
+    public PendingPaymentChecker(PaymentStore store, SwitchClient switchClient) {
+        this.store = store;
+        this.switchClient = switchClient;
+    }
+
+    @Scheduled(fixedDelayString = "${bankati.pending-check-every}")
+    public void checkAll() {
+        for (UUID transactionId : store.findDueForCheck()) {
+            try (var ignored = MDC.putCloseable("transactionId", transactionId.toString());
+                 var ignoredToo = MDC.putCloseable(CorrelationIdFilter.MDC_KEY, UUID.randomUUID().toString())) {
+                store.startCheck(transactionId).ifPresent(this::check);
+            } catch (RuntimeException ex) {
+                // Un paiement en erreur ne doit pas bloquer les autres
+                log.error("Contrôle impossible, nouvel essai plus tard", ex);
+            }
+        }
+    }
+
+    private void check(Payment payment) {
+        UUID transactionId = payment.getTransactionId();
+        if (!payment.isCancellationRequested()) {
+            Optional<TransactionView> view = switchClient.findTransaction(transactionId);
+            if (view.isEmpty()) {
+                return;
+            }
+            if (view.get().isKnown()) {
+                store.apply(view.get());
+                return;
+            }
+            if (!payment.isAuthorizationLost()) {
+                return;
+            }
+            payment = store.requestCancellation(transactionId);
+            if (!payment.isPending()) {
+                return;
+            }
+        }
+        switchClient.cancel(new CancellationRequest(transactionId, payment.getCancellationReason(),
+                        payment.getCancellationRequestedAt()))
+                .ifPresent(store::apply);
+    }
+}
