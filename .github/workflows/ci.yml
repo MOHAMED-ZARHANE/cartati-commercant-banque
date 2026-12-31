@@ -59,64 +59,159 @@ jobs:
       - name: Lancer les tests
         run: npm test -- --watch=false
 
-  # Si un des deux travaux au-dessus est rouge, celui-ci ne démarre pas : rien n'est publié
+      - name: Garder la boutique compilée pour l’image
+        uses: actions/upload-artifact@v7
+        with:
+          name: shop-web
+          path: boutique-web/dist/boutique-web/browser
+          if-no-files-found: error
+          retention-days: 1
+
   image:
     needs: [build, boutique]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: read
       packages: write
-    env:
-      IMAGE: ghcr.io/mohamed-zarhane/cartati-acquirer-service
+    strategy:
+      matrix:
+        include:
+          - name: acquirer
+            context: acquirer-service
+            image: ghcr.io/mohamed-zarhane/cartati-acquirer-service
+          - name: shop-web
+            context: boutique-web
+            image: ghcr.io/mohamed-zarhane/cartati-commercant-banque/shop-web
     steps:
-      - name: Récupérer le code
-        uses: actions/checkout@v7
+      - uses: actions/checkout@v7
 
-      - name: Reprendre le service testé
-        uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@v8
+        if: matrix.name == 'acquirer'
         with:
           name: acquirer-service
           path: acquirer-service/target
 
-      - name: Se connecter au registre de GitHub
-        if: github.ref == 'refs/heads/main'
-        uses: docker/login-action@v4
+
+      - name: Reprendre la boutique compilée
+        if: matrix.name == 'shop-web'
+        uses: actions/download-artifact@v8
+        with:
+          name: shop-web
+          path: ${{ runner.temp }}/cartati-shop-web/site
+
+      - name: Préparer le contexte Docker de la boutique
+        id: shop-context
+        if: matrix.name == 'shop-web'
+        shell: bash
+        run: |
+          set -euo pipefail
+          context="$RUNNER_TEMP/cartati-shop-web"
+          test -f "$context/site/index.html"
+          cat > "$context/Dockerfile" <<'DOCKERFILE'
+          FROM nginx:1.28-alpine
+          COPY site/ /usr/share/nginx/html/
+          COPY nginx.conf.template /etc/nginx/templates/default.conf.template
+          DOCKERFILE
+          cat > "$context/nginx.conf.template" <<'NGINX'
+          server {
+              listen 80;
+              root /usr/share/nginx/html;
+
+              location = /healthz {
+                  access_log off;
+                  return 200 "ok";
+              }
+
+              location ~ ^/(api|enseignant)/ {
+                  proxy_pass http://${GATEWAY_UPSTREAM};
+                  proxy_set_header Host $http_host;
+                  proxy_set_header X-Forwarded-Proto $scheme;
+              }
+
+              location / {
+                  try_files $uri $uri/ /index.html;
+              }
+          }
+          NGINX
+          echo "path=$context" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/login-action@v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      # Sur une pull request on construit seulement. Sur main on publie, avec le numéro du commit comme version.
-      - name: Construire et publier l'image
-        uses: docker/build-push-action@v7
+      - uses: docker/build-push-action@v7
         with:
-          context: acquirer-service
-          push: ${{ github.ref == 'refs/heads/main' }}
-          tags: |
-            ${{ env.IMAGE }}:${{ github.sha }}
-            ${{ env.IMAGE }}:latest
+          context: ${{ steps.shop-context.outputs.path || matrix.context }}
+          platforms: linux/amd64
+          push: true
+          tags: ${{ matrix.image }}:${{ github.sha }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
 
-      - name: Déployer le service sur Render
-        if: github.ref == 'refs/heads/main'
-        env:
-          RENDER_DEPLOY_HOOK: ${{ secrets.RENDER_DEPLOY_HOOK }}
-        run: |
-          if [ -z "$RENDER_DEPLOY_HOOK" ]; then
-            echo "::warning::Pas de secret RENDER_DEPLOY_HOOK, l'image est publiée mais pas déployée"
-            exit 0
-          fi
-          version=$(printf '%s' "$IMAGE:$GITHUB_SHA" | jq -sRr @uri)
-          curl -fsS -o /dev/null -X POST "$RENDER_DEPLOY_HOOK&imgURL=$version"
-          echo "Render déploie la version $GITHUB_SHA"
+  deploy-ec2:
+    needs: image
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: service-a-production
+    concurrency:
+      group: service-a-production
+      cancel-in-progress: false
+    permissions:
+      id-token: write
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
 
-      - name: Déployer la boutique sur Render
-        if: github.ref == 'refs/heads/main'
+      - name: Déployer sur EC2 et attendre le résultat
+        shell: bash
         env:
-          RENDER_DEPLOY_HOOK_BOUTIQUE: ${{ secrets.RENDER_DEPLOY_HOOK_BOUTIQUE }}
+          AWS_PAGER: ''
+          INSTANCE_ID: ${{ vars.EC2_INSTANCE_ID }}
+          SSM_DOCUMENT: ${{ vars.SSM_DOCUMENT }}
         run: |
-          if [ -z "$RENDER_DEPLOY_HOOK_BOUTIQUE" ]; then
-            echo "::warning::Pas de secret RENDER_DEPLOY_HOOK_BOUTIQUE, la boutique n'est pas déployée"
-            exit 0
-          fi
-          curl -fsS -o /dev/null -X POST "$RENDER_DEPLOY_HOOK_BOUTIQUE&ref=$GITHUB_SHA"
-          echo "Render reconstruit la boutique, version $GITHUB_SHA"
+          set -euo pipefail
+
+          [[ "$INSTANCE_ID" =~ ^i-[0-9a-f]{17}$ ]]
+          [[ "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$SSM_DOCUMENT" == CartatiDeployA ]]
+
+          command_id=$(aws ssm send-command \
+            --document-name "$SSM_DOCUMENT" \
+            --instance-ids "$INSTANCE_ID" \
+            --parameters "ReleaseSha=$GITHUB_SHA" \
+            --query 'Command.CommandId' --output text)
+          echo "SSM command: $command_id"
+
+          deadline=$((SECONDS + 480))
+          while (( SECONDS < deadline )); do
+            if result=$(aws ssm get-command-invocation \
+              --command-id "$command_id" --instance-id "$INSTANCE_ID" \
+              --output json 2>&1); then
+              status=$(jq -r '.Status' <<< "$result")
+              case "$status" in
+                Pending|InProgress|Delayed|Cancelling) ;;
+                Success)
+                  jq -r '.StandardOutputContent // empty' <<< "$result"
+                  exit 0
+                  ;;
+                *)
+                  jq -r '.StandardErrorContent // empty' <<< "$result" >&2
+                  echo "SSM status: $status" >&2
+                  exit 1
+                  ;;
+              esac
+            elif [[ "$result" != *InvocationDoesNotExist* ]]; then
+              printf '%s\n' "$result" >&2
+              exit 1
+            fi
+            sleep 5
+          done
+          echo "Délai dépassé pour la commande SSM $command_id." >&2
+          exit 1
