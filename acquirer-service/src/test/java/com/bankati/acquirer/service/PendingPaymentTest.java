@@ -14,6 +14,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.test.annotation.DirtiesContext;
 
 import com.bankati.acquirer.PaymentTestBase;
 import com.bankati.acquirer.client.AuthorizationResponse;
@@ -63,6 +64,29 @@ class PendingPaymentTest extends PaymentTestBase {
         checker.checkAll();
 
         assertStatus(payment, "EN_ATTENTE");
+        SWITCH.verify(0, postRequestedFor(urlEqualTo(CANCELLATIONS)));
+    }
+
+    @Test
+    @DirtiesContext(methodMode = DirtiesContext.MethodMode.BEFORE_METHOD)
+    void token_service_404_keeps_payment_pending_without_requesting_cancellation() throws Exception {
+        String tokenPath = "/api/auth/service-token";
+        // Force token renewal for the status check and start with an empty token cache.
+        SWITCH.stubFor(WireMock.post(tokenPath).willReturn(WireMock.okJson(
+                "{\"accessToken\":\"test-access-token\",\"tokenType\":\"Bearer\",\"expiresIn\":30}")));
+        JsonNode payment = confirmWithoutAnswer();
+        UUID id = UUID.fromString(payment.get("transactionId").asText());
+        timePasses(payment, 60);
+        SWITCH.resetRequests();
+        SWITCH.stubFor(WireMock.post(tokenPath).willReturn(WireMock.notFound()));
+
+        checker.checkAll();
+
+        assertStatus(payment, "EN_ATTENTE");
+        assertThat(jdbc.queryForObject("select cancellation_requested_at is not null from payments where transaction_id = ?",
+                Boolean.class, id)).isFalse();
+        SWITCH.verify(1, postRequestedFor(urlEqualTo(tokenPath)));
+        SWITCH.verify(0, WireMock.getRequestedFor(urlEqualTo("/internal/transactions/" + id)));
         SWITCH.verify(0, postRequestedFor(urlEqualTo(CANCELLATIONS)));
     }
 

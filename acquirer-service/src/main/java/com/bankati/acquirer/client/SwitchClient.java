@@ -75,10 +75,19 @@ public class SwitchClient {
     private <T extends SwitchResponse> Optional<T> exchange(RestClient.RequestHeadersSpec<?> request, String path,
                                                             UUID transactionId, Class<T> responseType,
                                                             Optional<T> whenNotFound) {
+        String token;
+        try {
+            token = tokens.get();
+        } catch (RestClientException ex) {
+            // Sans jeton, le switch n'a pas été appelé et le résultat reste inconnu.
+            log.warn("Jeton de service indisponible pour {} : {}", path, ex.getClass().getSimpleName());
+            return Optional.empty();
+        }
+
         try {
             ResponseEntity<T> response = request
                     .headers(headers -> {
-                        headers.setBearerAuth(tokens.get());
+                        headers.setBearerAuth(token);
                         String correlationId = MDC.get(CorrelationIdFilter.MDC_KEY);
                         if (correlationId != null) {
                             headers.set(CorrelationIdFilter.HEADER, correlationId);
