@@ -1,46 +1,172 @@
+.boutique {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 298px;
+  align-items: start;
+  gap: clamp(18px, 3vw, 42px);
+}
+
 .produits {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
-  gap: 1rem;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 210px), 1fr));
+  gap: 16px;
+  margin: 0;
   padding: 0;
   list-style: none;
 }
 
-h2 {
-  margin: 0 0 0.25rem;
-  font-size: 1.1rem;
+.produit {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--surface);
+  border: 1px solid var(--trait);
+  border-radius: var(--rayon);
+}
+
+.produit h2,
+.produit p,
+.prix {
+  margin: 0 16px;
+}
+
+.produit p {
+  flex: 1;
+  margin-block: 8px 16px;
+  font-size: 0.925rem;
+}
+
+/* Une seule image pour tous les produits : 3 colonnes et 2 lignes */
+.photo {
+  aspect-ratio: 1;
+  margin-bottom: 16px;
+  background: var(--surface-douce);
+}
+
+.photo[data-photo] {
+  background-image: url('/catalogue/artisanat-studio.jpg');
+  background-size: 300% 200%;
+}
+
+.photo[data-photo='theiere'] {
+  background-position: 0 0;
+}
+
+.photo[data-photo='verres'] {
+  background-position: 50% 0;
+}
+
+.photo[data-photo='coussin'] {
+  background-position: 100% 0;
+}
+
+.photo[data-photo='tajine'] {
+  background-position: 0 100%;
+}
+
+.photo[data-photo='argan'] {
+  background-position: 50% 100%;
+}
+
+.prix,
+.ligne {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
 }
 
 .prix {
-  font-weight: 600;
+  align-items: end;
+  margin-bottom: 16px;
 }
 
-.quantite {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
+.prix button {
+  background: var(--surface-douce);
+  border-color: transparent;
 }
 
-.quantite button {
-  width: 2.5rem;
-  height: 2.5rem;
-  font-size: 1.2rem;
-}
-
-.quantite span {
-  min-width: 1.5rem;
-  text-align: center;
+strong {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .panier {
   position: sticky;
-  bottom: 0;
-  display: flex;
+  top: 20px;
+}
+
+.panier h2 {
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--trait);
+}
+
+.panier p {
+  margin: 12px 0 0;
+}
+
+.panier .principal {
+  width: 100%;
+  margin-top: 12px;
+}
+
+.ligne {
+  padding: 8px 0;
+  border-bottom: 1px solid var(--trait);
+}
+
+.total {
+  padding-top: 14px;
+  border: 0;
+  font-size: 1.1rem;
+}
+
+.quantite {
+  display: inline-flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-  padding: 1rem;
-  background: white;
-  border: 1px solid #d5dae2;
-  border-radius: 0.5rem;
+  gap: 8px;
+  font-variant-numeric: tabular-nums;
+}
+
+.quantite button {
+  width: 32px;
+  min-height: 32px;
+  padding: 0;
+}
+
+.barre-mobile {
+  display: none;
+}
+
+@media (max-width: 820px) {
+  .boutique {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .avec-panier {
+    padding-bottom: 72px;
+  }
+
+  .panier {
+    position: static;
+  }
+
+  .barre-mobile {
+    position: fixed;
+    inset: auto 0 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px 16px;
+    background: var(--surface);
+    border-top: 1px solid var(--trait);
+    box-shadow: 0 -8px 28px #222c1516;
+  }
+
+  .barre-mobile a {
+    font-size: 0.875rem;
+  }
+
+  .barre-mobile strong {
+    display: block;
+  }
 }

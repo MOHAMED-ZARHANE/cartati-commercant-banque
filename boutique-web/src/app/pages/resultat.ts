@@ -27,43 +27,49 @@ const TYPES_CARTES_DEMO: Record<string, string> = {
   selector: 'app-resultat',
   imports: [DirhamsPipe, RouterLink],
   template: `
-    <h1>Résultat du paiement</h1>
-
     @if (erreur()) {
       <p class="erreur" role="alert">{{ erreur() }}</p>
     }
 
     @if (paiement(); as paiement) {
-      <section class="carte-resultat" aria-live="polite" [attr.aria-busy]="paiement.status === 'EN_ATTENTE'">
+      <section class="carte" aria-live="polite" [attr.aria-busy]="paiement.status === 'EN_ATTENTE'">
         @if (paiement.status === 'AUTORISEE' || paiement.status === 'CAPTUREE') {
-          <p class="etiquette accepte">Paiement accepté</p>
+          <h1 class="accepte">Paiement accepté</h1>
           <p>Votre paiement a été accepté.</p>
-          <dl>
-            <div><dt>Montant</dt><dd>{{ paiement.amount | dirhams }}</dd></div>
-            <div><dt>Carte</dt><dd>{{ paiement.maskedPan || 'Non communiquée' }}</dd></div>
-            <div><dt>Code d’autorisation</dt><dd>{{ paiement.authorizationCode || 'Non communiqué' }}</dd></div>
-          </dl>
         } @else if (paiement.status === 'REFUSEE') {
-          <p class="etiquette refuse">Paiement refusé</p>
+          <h1 class="refuse">Paiement refusé</h1>
           <p>{{ phraseRefus(paiement.refusalCode) }}</p>
           <a class="bouton" [routerLink]="['/commande', paiement.orderId]">Réessayer</a>
         } @else if (paiement.status === 'EN_ATTENTE') {
-          <p class="etiquette attente">Paiement en attente</p>
+          <h1 class="attente">Paiement en attente</h1>
           <p>Ne payez pas une deuxième fois.</p>
-          <p class="secondaire">La page vérifie automatiquement le statut du paiement.</p>
+          <p class="discret">La page vérifie automatiquement le statut du paiement.</p>
         } @else if (paiement.status === 'ANNULEE') {
-          <p class="etiquette annule">Paiement annulé</p>
+          <h1 class="refuse">Paiement annulé</h1>
           <p>Vous n’êtes pas débité.</p>
           <a class="bouton" [routerLink]="['/commande', paiement.orderId]">Réessayer</a>
         } @else {
-          <p class="etiquette rembourse">Paiement remboursé</p>
+          <h1>Paiement remboursé</h1>
           <p>Le montant de ce paiement a été remboursé.</p>
         }
 
-        @if (typeCarte(paiement.maskedPan); as type) {
-          <p>Type de carte : {{ type }}</p>
-        }
-        <p class="reference">Référence : {{ paiement.transactionId }}</p>
+        <dl>
+          <dt>Montant</dt>
+          <dd>{{ paiement.amount | dirhams }}</dd>
+          <dt>Carte</dt>
+          <dd>{{ paiement.maskedPan || 'Non communiquée' }}</dd>
+          @if (typeCarte(paiement.maskedPan); as type) {
+            <dt>Type de carte</dt>
+            <dd>{{ type }}</dd>
+          }
+          @if (paiement.authorizationCode) {
+            <dt>Autorisation</dt>
+            <dd>{{ paiement.authorizationCode }}</dd>
+          }
+          <dt>Transaction</dt>
+          <dd class="reference">{{ paiement.transactionId }}</dd>
+        </dl>
+        <a routerLink="/">Retour à la boutique</a>
       </section>
     } @else if (!erreur()) {
       <p>Chargement du paiement…</p>

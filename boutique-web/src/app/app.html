@@ -1,5 +1,12 @@
 <header>
-  <a routerLink="/">Boutique Maroua</a>
+  <a class="marque" routerLink="/"
+    ><span class="logo" aria-hidden="true">M.</span>Boutique Maroua</a
+  >
+  <nav>
+    <a routerLink="/" routerLinkActive="actif" [routerLinkActiveOptions]="{ exact: true }"
+      >Boutique</a
+    >
+  </nav>
 </header>
 <main>
   <router-outlet />

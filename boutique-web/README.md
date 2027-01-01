@@ -32,6 +32,10 @@ Pour avoir les produits et payer, il faut aussi lancer Eureka et `acquirer-servi
 | `/commande/:orderId` | le paiement par carte | CFL-34 |
 | `/paiement/:transactionId` | le résultat du paiement | CFL-37 |
 
+## Style
+
+Les couleurs, la photo des produits et la mise en page viennent de la boutique de [CartatiGigaRepo](https://github.com/AlaaBoustari/CartatiGigaRepo). La police est Geist (licence dans `public/fonts/OFL-Geist.txt`).
+
 ## Tests
 
 ```powershell

@@ -1,17 +1,64 @@
 header {
-  padding: 1rem 1.5rem;
-  background: #1f4f8f;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 16px max(24px, calc((100% - 1180px) / 2));
+  background: var(--surface);
+  border-bottom: 1px solid var(--trait);
 }
 
-header a {
-  color: white;
-  font-size: 1.2rem;
-  font-weight: 600;
+.marque {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--encre);
+  font-size: 1.25rem;
+  font-weight: 750;
+  letter-spacing: -0.055em;
   text-decoration: none;
 }
 
+.logo {
+  display: inline-grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  color: var(--accent-encre);
+  background: var(--accent);
+  border-radius: 11px;
+  font-size: 1.05rem;
+  font-weight: 850;
+}
+
+nav a {
+  padding: 8px 12px;
+  color: var(--gris);
+  border-radius: var(--petit-rayon);
+  font-size: 0.875rem;
+  text-decoration: none;
+}
+
+nav a.actif,
+nav a:hover {
+  color: var(--encre);
+  background: var(--surface-douce);
+}
+
+nav a.actif {
+  font-weight: 730;
+}
+
 main {
-  max-width: 60rem;
+  max-width: 1228px;
   margin: 0 auto;
-  padding: 1.5rem;
+  padding: clamp(24px, 5vw, 58px) 24px;
+}
+
+@media (max-width: 480px) {
+  header,
+  main {
+    padding-inline: 16px;
+  }
 }

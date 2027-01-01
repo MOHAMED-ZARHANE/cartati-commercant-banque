@@ -9,26 +9,12 @@
   <a routerLink="/">Retour aux produits</a>
 } @else if (commande(); as c) {
   <div class="colonnes">
-    <section class="carte">
-      <h2>Votre commande</h2>
-      <ul>
-        @for (ligne of c.lines; track $index) {
-          <li>
-            <span>{{ ligne.quantity }} × {{ ligne.productName }}</span>
-            <span>{{ ligne.unitPrice * ligne.quantity | dirhams }}</span>
-          </li>
-        }
-      </ul>
-      <p class="total">
-        <span>Total</span>
-        <strong>{{ c.total | dirhams }}</strong>
-      </p>
-    </section>
-
     @if (paiementOtp(); as paiement) {
       <section class="carte otp" aria-live="polite">
         <h2>Vérification par votre banque</h2>
-        <p>Votre banque vous a envoyé un code. Saisissez-le sur la page sécurisée de votre banque.</p>
+        <p>
+          Votre banque vous a envoyé un code. Saisissez-le sur la page sécurisée de votre banque.
+        </p>
         <a class="bouton" [href]="paiement.otpUrl" target="_blank" rel="noopener noreferrer">
           Saisir mon code
         </a>
@@ -52,70 +38,90 @@
       <form class="carte" autocomplete="off" [formGroup]="formulaire" (ngSubmit)="payer()">
         <h2>Votre carte</h2>
 
-      <label for="numero">Numéro de carte</label>
-      <input
-        id="numero"
-        formControlName="numero"
-        inputmode="numeric"
-        autocomplete="off"
-        maxlength="19"
-        placeholder="0000 0000 0000 0000"
-        [attr.aria-invalid]="invalide('numero')"
-        aria-describedby="aide-numero"
-      />
-      <p id="aide-numero" class="aide">
-        @if (invalide('numero')) {
-          Le numéro doit contenir 16 chiffres.
-        }
-      </p>
+        <label for="numero">Numéro de carte</label>
+        <input
+          id="numero"
+          formControlName="numero"
+          inputmode="numeric"
+          autocomplete="off"
+          maxlength="19"
+          placeholder="0000 0000 0000 0000"
+          (input)="grouperChiffres()"
+          [attr.aria-invalid]="invalide('numero')"
+          aria-describedby="aide-numero"
+        />
+        <p id="aide-numero" class="aide">
+          @if (invalide('numero')) {
+            Le numéro doit contenir 16 chiffres.
+          }
+        </p>
 
-      <div class="ligne">
-        <div>
-          <label for="expiration">Expiration</label>
-          <input
-            id="expiration"
-            formControlName="expiration"
-            autocomplete="off"
-            maxlength="5"
-            placeholder="MM/AA"
-            [attr.aria-invalid]="invalide('expiration')"
-            aria-describedby="aide-expiration"
-          />
-          <p id="aide-expiration" class="aide">
-            @if (invalide('expiration')) {
-              Écrire comme 05/29.
-            }
-          </p>
+        <div class="ligne">
+          <div>
+            <label for="expiration">Expiration</label>
+            <input
+              id="expiration"
+              formControlName="expiration"
+              autocomplete="off"
+              maxlength="5"
+              inputmode="numeric"
+              placeholder="MM/AA"
+              (input)="ajouterBarre()"
+              [attr.aria-invalid]="invalide('expiration')"
+              aria-describedby="aide-expiration"
+            />
+            <p id="aide-expiration" class="aide">
+              @if (invalide('expiration')) {
+                Écrire comme 05/29.
+              }
+            </p>
+          </div>
+          <div>
+            <label for="cvv">Code de sécurité</label>
+            <input
+              id="cvv"
+              formControlName="cvv"
+              inputmode="numeric"
+              autocomplete="off"
+              maxlength="3"
+              placeholder="3 chiffres"
+              [attr.aria-invalid]="invalide('cvv')"
+              aria-describedby="aide-cvv"
+            />
+            <p id="aide-cvv" class="aide">
+              @if (invalide('cvv')) {
+                3 chiffres, au dos de la carte.
+              }
+            </p>
+          </div>
         </div>
-        <div>
-          <label for="cvv">CVV</label>
-          <input
-            id="cvv"
-            formControlName="cvv"
-            inputmode="numeric"
-            autocomplete="off"
-            maxlength="3"
-            placeholder="000"
-            [attr.aria-invalid]="invalide('cvv')"
-            aria-describedby="aide-cvv"
-          />
-          <p id="aide-cvv" class="aide">
-            @if (invalide('cvv')) {
-              3 chiffres, au dos de la carte.
-            }
-          </p>
-        </div>
-      </div>
 
-      <button type="submit" class="principal" [disabled]="formulaire.invalid || envoi()">
-        @if (envoi()) {
-          Paiement en cours…
-        } @else {
-          Payer {{ c.total | dirhams }}
-        }
+        <button type="submit" class="principal" [disabled]="formulaire.invalid || envoi()">
+          @if (envoi()) {
+            Paiement en cours…
+          } @else {
+            Payer {{ c.total | dirhams }}
+          }
         </button>
+        <p class="discret">Vous confirmerez le paiement par code SMS auprès de votre banque.</p>
       </form>
     }
+
+    <section class="carte commande">
+      <h2>Votre commande</h2>
+      <ul>
+        @for (ligne of c.lines; track $index) {
+          <li>
+            <span>{{ ligne.quantity }} × {{ ligne.productName }}</span>
+            <span>{{ ligne.unitPrice * ligne.quantity | dirhams }}</span>
+          </li>
+        }
+      </ul>
+      <p class="total">
+        Total à payer
+        <strong>{{ c.total | dirhams }}</strong>
+      </p>
+    </section>
   </div>
 } @else if (!erreur()) {
   <p>Chargement…</p>
