@@ -46,7 +46,8 @@ describe('Catalogue', () => {
     const naviguer = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
     http.expectOne('/api/shop/products').flush(PRODUITS);
     page.detectChanges();
-    expect(bouton('Commander').disabled).toBe(true);
+    expect(page.nativeElement.textContent).toContain('Votre panier est vide.');
+    expect(bouton('Commander')).toBeUndefined();
 
     cliquer('Ajouter Coussin');
     cliquer('Ajouter Coussin');

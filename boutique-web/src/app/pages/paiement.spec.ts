@@ -172,6 +172,14 @@ describe('Paiement', () => {
     expect(naviguer).toHaveBeenCalledWith(['/paiement', 't-otp'], { replaceUrl: true });
   });
 
+  it('ajoute les espaces du numéro et la barre de la date', () => {
+    remplir('9999010000000011', '0529', '739');
+
+    expect(champ('numero').value).toBe('9999 0100 0000 0011');
+    expect(champ('expiration').value).toBe('05/29');
+    expect(boutonPayer().disabled).toBe(false);
+  });
+
   it('bloque une carte mal écrite et explique pourquoi', () => {
     remplir('9999 0100', '13/29', '12');
 

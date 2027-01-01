@@ -58,7 +58,10 @@ describe('Résultat du paiement', () => {
   ])('affiche le type de la carte masquée %s', (maskedPan, type) => {
     charger('AUTORISEE', { maskedPan });
 
-    expect(page.nativeElement.textContent).toContain(`Type de carte : ${type}`);
+    const details: string[] = Array.from<HTMLElement>(
+      page.nativeElement.querySelectorAll('dt, dd'),
+    ).map((e) => e.textContent ?? '');
+    expect(details[details.indexOf('Type de carte') + 1]).toBe(type);
   });
 
   it('n’invente pas de type si le préfixe est inconnu', () => {

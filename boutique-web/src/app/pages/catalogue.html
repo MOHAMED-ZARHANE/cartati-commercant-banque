@@ -1,0 +1,85 @@
+<div class="boutique" [class.avec-panier]="lignes().length > 0">
+  <section>
+    <h1>Artisanat marocain</h1>
+
+    @if (erreur()) {
+      <p class="erreur" role="alert">{{ erreur() }}</p>
+    }
+
+    @if (produits(); as liste) {
+      <ul class="produits">
+        @for (produit of liste; track produit.id) {
+          <li class="produit">
+            <div class="photo" [attr.data-photo]="photo(produit)" aria-hidden="true"></div>
+            <h2>{{ produit.name }}</h2>
+            <p class="discret">{{ produit.description }}</p>
+            <div class="prix">
+              <strong>{{ produit.price | dirhams }}</strong>
+              <button
+                type="button"
+                [attr.aria-label]="'Ajouter ' + produit.name"
+                [disabled]="quantite(produit) === max"
+                (click)="changer(produit, 1)"
+              >
+                Ajouter
+              </button>
+            </div>
+          </li>
+        } @empty {
+          <li>Aucun produit pour le moment.</li>
+        }
+      </ul>
+    } @else if (!erreur()) {
+      <p>Chargement…</p>
+    }
+  </section>
+
+  <aside class="carte panier" id="panier" aria-label="Panier">
+    <h2>Panier</h2>
+    @for (ligne of lignes(); track ligne.produit.id) {
+      <div class="ligne">
+        <span>{{ ligne.produit.name }}</span>
+        <span class="quantite">
+          <button
+            type="button"
+            [attr.aria-label]="'Retirer ' + ligne.produit.name"
+            (click)="changer(ligne.produit, -1)"
+          >
+            −
+          </button>
+          {{ ligne.quantite }}
+          <button
+            type="button"
+            [attr.aria-label]="'Ajouter ' + ligne.produit.name"
+            [disabled]="ligne.quantite === max"
+            (click)="changer(ligne.produit, 1)"
+          >
+            +
+          </button>
+        </span>
+      </div>
+    } @empty {
+      <p class="discret">Votre panier est vide.</p>
+    }
+    @if (lignes().length) {
+      <div class="ligne total">
+        <span>Total estimé</span>
+        <strong>{{ total() | dirhams }}</strong>
+      </div>
+      <button type="button" class="principal" [disabled]="envoi()" (click)="commander()">
+        Commander
+      </button>
+    }
+  </aside>
+
+  @if (lignes().length) {
+    <div class="barre-mobile">
+      <a href="#panier"
+        >Panier <strong>{{ total() | dirhams }}</strong></a
+      >
+      <button type="button" class="principal" [disabled]="envoi()" (click)="commander()">
+        Commander
+      </button>
+    </div>
+  }
+</div>

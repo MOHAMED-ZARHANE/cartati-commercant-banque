@@ -1,41 +1,124 @@
+/* Le même style que la boutique de CartatiGigaRepo, avec nos noms de classes */
+@font-face {
+  font-family: Geist;
+  src: url('/fonts/geist-latin.woff2') format('woff2');
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+:root {
+  --encre: #181a16;
+  --gris: #53594f;
+  --fond: #f0f1eb;
+  --surface: #fff;
+  --surface-douce: #f5f6f0;
+  --trait: #e0e3da;
+  --trait-champ: #a8afa1;
+  --accent: #d5f779;
+  --accent-survol: #c6eb60;
+  --accent-encre: #263217;
+  --oui: #21603d;
+  --non: #9b322e;
+  --attente: #795517;
+  --petit-rayon: 9px;
+  --rayon: 16px;
+  --grand-rayon: 24px;
+
+  font-family: Geist, system-ui, 'Segoe UI', sans-serif;
+  line-height: 1.5;
+  color: var(--encre);
+  background: var(--fond);
+}
+
+* {
+  box-sizing: border-box;
+}
+
 body {
   margin: 0;
-  font-family: 'Segoe UI', system-ui, sans-serif;
-  color: #1c2330;
-  background: #f6f7f9;
+}
+
+a {
+  color: #252a20;
+}
+
+h1 {
+  margin: 0 0 24px;
+  font-size: clamp(2rem, 5vw, 3.35rem);
+  font-weight: 750;
+  line-height: 1.03;
+  letter-spacing: -0.065em;
+  text-wrap: balance;
+}
+
+h2 {
+  margin: 0;
+  font-size: 1.28rem;
+  line-height: 1.25;
+  letter-spacing: -0.035em;
 }
 
 .carte {
-  padding: 1rem;
-  background: white;
-  border: 1px solid #d5dae2;
-  border-radius: 0.5rem;
+  padding: clamp(16px, 3vw, 28px);
+  background: var(--surface);
+  border: 1px solid var(--trait);
+  border-radius: var(--grand-rayon);
 }
 
-button {
+button,
+.bouton {
+  display: inline-block;
+  min-height: 40px;
+  padding: 8px 16px;
   font: inherit;
-  color: #1f4f8f;
-  background: white;
-  border: 1px solid #1f4f8f;
-  border-radius: 0.4rem;
+  font-size: 0.875rem;
+  font-weight: 650;
+  text-align: center;
+  text-decoration: none;
+  color: var(--encre);
+  background: var(--surface);
+  border: 1px solid var(--trait);
+  border-radius: var(--petit-rayon);
   cursor: pointer;
 }
 
-button.principal {
-  padding: 0.7rem 1.4rem;
-  color: white;
-  background: #1f4f8f;
-  font-weight: 600;
+button:hover:not(:disabled) {
+  background: var(--surface-douce);
+  border-color: var(--trait-champ);
+}
+
+button.principal,
+.bouton {
+  padding: 11px 17px;
+  color: var(--accent-encre);
+  background: var(--accent);
+  border-color: transparent;
+}
+
+button.principal:hover:not(:disabled),
+.bouton:hover {
+  background: var(--accent-survol);
+  border-color: transparent;
 }
 
 button:disabled {
-  opacity: 0.5;
+  opacity: 0.54;
   cursor: not-allowed;
 }
 
+:focus-visible {
+  outline: 3px solid #65832f;
+  outline-offset: 3px;
+}
+
 .erreur {
-  padding: 0.75rem 1rem;
-  color: #8c1c13;
-  background: #fdecea;
-  border-radius: 0.4rem;
+  margin: 0 0 16px;
+  padding: 12px 16px;
+  color: var(--non);
+  background: #faeeeb;
+  border-radius: var(--petit-rayon);
+}
+
+.discret {
+  color: var(--gris);
 }

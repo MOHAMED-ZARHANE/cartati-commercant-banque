@@ -51,6 +51,20 @@ export class PaiementPage implements OnInit {
     return controle.touched && controle.invalid;
   }
 
+  /** 9999010000000011 devient 9999 0100 0000 0011 */
+  protected grouperChiffres(): void {
+    const { numero } = this.formulaire.controls;
+    const chiffres = numero.value.replace(/\D/g, '').slice(0, 16);
+    numero.setValue(chiffres.replace(/(\d{4})(?=\d)/g, '$1 '));
+  }
+
+  /** 0529 devient 05/29 */
+  protected ajouterBarre(): void {
+    const { expiration } = this.formulaire.controls;
+    const chiffres = expiration.value.replace(/\D/g, '').slice(0, 4);
+    expiration.setValue(chiffres.replace(/^(\d{2})(\d)/, '$1/$2'));
+  }
+
   protected payer(): void {
     // Un double clic n'envoie qu'une seule demande
     if (this.envoi() || this.formulaire.invalid) {

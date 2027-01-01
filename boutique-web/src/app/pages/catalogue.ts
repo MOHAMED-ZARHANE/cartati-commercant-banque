@@ -6,65 +6,19 @@ import { BoutiqueApi, Produit } from '../services/boutique-api';
 
 const QUANTITE_MAX = 20;
 
+/** La place de chaque produit dans l'image. Par nom, car les id changent d'une base à l'autre. */
+const PHOTOS: Record<string, string> = {
+  'Théière en laiton': 'theiere',
+  'Verres à thé': 'verres',
+  'Coussin berbère': 'coussin',
+  'Tajine en terre cuite': 'tajine',
+  "Huile d'argan": 'argan',
+};
+
 @Component({
   selector: 'app-catalogue',
   imports: [DirhamsPipe],
-  template: `
-    <h1>Nos produits</h1>
-
-    @if (erreur()) {
-      <p class="erreur" role="alert">{{ erreur() }}</p>
-    }
-
-    @if (produits(); as liste) {
-      <ul class="produits">
-        @for (produit of liste; track produit.id) {
-          <li class="carte">
-            <h2>{{ produit.name }}</h2>
-            <p>{{ produit.description }}</p>
-            <p class="prix">{{ produit.price | dirhams }}</p>
-            <div class="quantite">
-              <button
-                type="button"
-                [attr.aria-label]="'Retirer ' + produit.name"
-                [disabled]="quantite(produit) === 0"
-                (click)="changer(produit, -1)"
-              >
-                −
-              </button>
-              <span>{{ quantite(produit) }}</span>
-              <button
-                type="button"
-                [attr.aria-label]="'Ajouter ' + produit.name"
-                [disabled]="quantite(produit) === max"
-                (click)="changer(produit, 1)"
-              >
-                +
-              </button>
-            </div>
-          </li>
-        } @empty {
-          <li>Aucun produit pour le moment.</li>
-        }
-      </ul>
-
-      <div class="panier">
-        <span
-          >Total : <strong>{{ total() | dirhams }}</strong></span
-        >
-        <button
-          type="button"
-          class="principal"
-          [disabled]="total() === 0 || envoi()"
-          (click)="commander()"
-        >
-          Commander
-        </button>
-      </div>
-    } @else if (!erreur()) {
-      <p>Chargement…</p>
-    }
-  `,
+  templateUrl: './catalogue.html',
   styleUrl: './catalogue.css',
 })
 export class CataloguePage implements OnInit {
@@ -77,9 +31,15 @@ export class CataloguePage implements OnInit {
   protected readonly envoi = signal(false);
   private readonly quantites = signal<Record<string, number>>({});
 
+  protected readonly lignes = computed(() =>
+    (this.produits() ?? [])
+      .map((produit) => ({ produit, quantite: this.quantite(produit) }))
+      .filter((ligne) => ligne.quantite > 0),
+  );
+
   /** Pour l'affichage seulement. Le vrai total est calculé par le service. */
   protected readonly total = computed(() =>
-    (this.produits() ?? []).reduce((somme, p) => somme + p.price * this.quantite(p), 0),
+    this.lignes().reduce((somme, l) => somme + l.produit.price * l.quantite, 0),
   );
 
   ngOnInit(): void {
@@ -97,10 +57,12 @@ export class CataloguePage implements OnInit {
     this.quantites.update((q) => ({ ...q, [produit.id]: this.quantite(produit) + difference }));
   }
 
+  protected photo(produit: Produit): string | null {
+    return PHOTOS[produit.name] ?? null;
+  }
+
   protected commander(): void {
-    const lignes = Object.entries(this.quantites())
-      .filter(([, quantity]) => quantity > 0)
-      .map(([productId, quantity]) => ({ productId, quantity }));
+    const lignes = this.lignes().map((l) => ({ productId: l.produit.id, quantity: l.quantite }));
 
     this.envoi.set(true);
     this.erreur.set('');
