@@ -66,10 +66,13 @@ class SwitchContractTest extends PaymentTestBase {
     }
 
     private static void checkMessages(int expected) {
-        List<ServeEvent> messages = SWITCH.getAllServeEvents();
+        List<ServeEvent> messages = SWITCH.getAllServeEvents().stream()
+                .filter(message -> message.getRequest().getUrl().startsWith("/internal/"))
+                .toList();
         assertThat(messages).hasSize(expected);
         for (ServeEvent message : messages) {
             LoggedRequest sent = message.getRequest();
+            assertThat(sent.getHeader("Authorization")).isEqualTo("Bearer test-access-token");
             SimpleRequest.Builder request = new SimpleRequest.Builder(sent.getMethod().value(), sent.getUrl())
                     .withHeader("X-Correlation-Id", sent.getHeader("X-Correlation-Id"));
             if (!sent.getBodyAsString().isEmpty()) {

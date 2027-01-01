@@ -27,6 +27,12 @@ eureka:
       defaultZone: ${EUREKA_URL:http://localhost:8761/eureka}
 
 bankati:
+  user-service:
+    url: ${USER_SERVICE_URL:http://localhost:8081}
+  service-client:
+    id: acquirer-service
+    secret: ${ACQUIRER_CLIENT_SECRET:}
+    audience: switch-service
   merchant:
     id: a0000000-0000-4000-8000-000000000001
     name: Boutique Maroua
