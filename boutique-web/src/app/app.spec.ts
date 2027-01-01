@@ -36,7 +36,7 @@ describe('Boutique', () => {
   });
 
   it('ouvre le catalogue sur /', async () => {
-    expect(await ouvrir('/')).toContain('Nos produits');
+    expect(await ouvrir('/')).toContain('Artisanat marocain');
   });
 
   it('lit le paiement et affiche son résultat', async () => {
@@ -60,6 +60,6 @@ describe('Boutique', () => {
   });
 
   it('revient au catalogue si la page est inconnue', async () => {
-    expect(await ouvrir('/page-inconnue')).toContain('Nos produits');
+    expect(await ouvrir('/page-inconnue')).toContain('Artisanat marocain');
   });
 });
