@@ -63,15 +63,19 @@ public abstract class PaymentTestBase {
     @DynamicPropertySource
     static void switchUrl(DynamicPropertyRegistry registry) {
         registry.add("bankati.switch.url", SWITCH::baseUrl);
+        registry.add("bankati.user-service.url", SWITCH::baseUrl);
+        registry.add("bankati.service-client.secret", () -> "test-service-credential");
     }
 
     @BeforeEach
     void resetSwitch() {
         SWITCH.resetAll();
+        SWITCH.stubFor(WireMock.post("/api/auth/service-token")
+                .willReturn(okJson("{\"accessToken\":\"test-access-token\",\"tokenType\":\"Bearer\",\"expiresIn\":300}")));
     }
 
     protected static void switchAnswers(String path, ResponseDefinitionBuilder answer) {
-        SWITCH.stubFor(WireMock.post(path).willReturn(answer));
+        SWITCH.stubFor(WireMock.post(path).withHeader("Authorization", WireMock.equalTo("Bearer test-access-token")).willReturn(answer));
     }
 
     protected static void switchAsksForOtp() {

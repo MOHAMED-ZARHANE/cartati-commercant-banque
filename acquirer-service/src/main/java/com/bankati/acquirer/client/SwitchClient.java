@@ -25,7 +25,6 @@ import com.bankati.acquirer.config.CorrelationIdFilter;
  * Un résultat vide veut dire « on ne sait pas » : délai dépassé, erreur ou réponse incomplète.
  * Ce n'est ni un accord ni un refus, le paiement doit rester EN_ATTENTE.
  *
- * Le contrat demande aussi un jeton de service. On l'ajoutera ici quand user-service saura le donner.
  */
 @Component
 public class SwitchClient {
@@ -33,8 +32,9 @@ public class SwitchClient {
     private static final Logger log = LoggerFactory.getLogger(SwitchClient.class);
 
     private final RestClient restClient;
+    private final ServiceTokenProvider tokens;
 
-    public SwitchClient(RestClient.Builder builder,
+    public SwitchClient(RestClient.Builder builder, ServiceTokenProvider tokens,
                         @Value("${bankati.switch.url}") String url,
                         @Value("${bankati.switch.connect-timeout}") Duration connectTimeout,
                         @Value("${bankati.switch.read-timeout}") Duration readTimeout) {
@@ -43,7 +43,8 @@ public class SwitchClient {
                 .connectTimeout(connectTimeout)
                 .build());
         factory.setReadTimeout(readTimeout);
-        this.restClient = builder.baseUrl(url).requestFactory(factory).build();
+        this.restClient = builder.clone().baseUrl(url).requestFactory(factory).build();
+        this.tokens = tokens;
     }
 
     public Optional<AuthenticationResponse> authenticate(AuthenticationRequest request) {
@@ -77,6 +78,7 @@ public class SwitchClient {
         try {
             ResponseEntity<T> response = request
                     .headers(headers -> {
+                        headers.setBearerAuth(tokens.get());
                         String correlationId = MDC.get(CorrelationIdFilter.MDC_KEY);
                         if (correlationId != null) {
                             headers.set(CorrelationIdFilter.HEADER, correlationId);
