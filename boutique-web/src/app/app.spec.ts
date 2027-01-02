@@ -59,6 +59,14 @@ describe('Boutique', () => {
     expect(page.routeNativeElement?.textContent).toContain('xyz-789');
   });
 
+  it('confirme le paiement quand la banque ramène le client', async () => {
+    await RouterTestingHarness.create('/paiement/xyz-789?retour=1');
+
+    TestBed.inject(HttpTestingController)
+      .expectOne({ method: 'POST', url: '/api/shop/payments/xyz-789/confirm' })
+      .flush({ transactionId: 'xyz-789', orderId: 'commande-1', status: 'REFUSEE', amount: 19990 });
+  });
+
   it('revient au catalogue si la page est inconnue', async () => {
     expect(await ouvrir('/page-inconnue')).toContain('Artisanat marocain');
   });

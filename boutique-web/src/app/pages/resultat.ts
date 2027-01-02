@@ -1,7 +1,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, OnDestroy, OnInit, inject, input, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { EMPTY, Observable, Subscription, catchError, expand, of, switchMap, timer } from 'rxjs';
+import { EMPTY, Observable, Subscription, catchError, expand, of, switchMap, tap, timer } from 'rxjs';
 
 import { DirhamsPipe } from '../dirhams.pipe';
 import { BoutiqueApi, Paiement } from '../services/boutique-api';
@@ -72,7 +72,7 @@ const TYPES_CARTES_DEMO: Record<string, string> = {
         <a routerLink="/">Retour à la boutique</a>
       </section>
     } @else if (!erreur()) {
-      <p>Chargement du paiement…</p>
+      <p>{{ retour() ? 'Vérification auprès de la banque…' : 'Chargement du paiement…' }}</p>
     }
   `,
   styleUrl: './resultat.css',
@@ -80,14 +80,19 @@ const TYPES_CARTES_DEMO: Record<string, string> = {
 export class ResultatPage implements OnInit, OnDestroy {
   /** Vient de l’adresse /paiement/:transactionId. */
   readonly transactionId = input.required<string>();
+  /** La banque ajoute ?retour=1 à l’adresse quand elle ramène le client ici après son code. */
+  readonly retour = input<string>();
   readonly paiement = signal<Paiement | null>(null);
   readonly erreur = signal('');
 
   private abonnement: Subscription | null = null;
+  /** Vrai tant que le serveur n’a pas reçu notre confirmation. La renvoyer est sûr : il ne débite qu’une fois. */
+  private aConfirmer = false;
   private readonly api = inject(BoutiqueApi);
 
   ngOnInit(): void {
     const transactionId = this.transactionId();
+    this.aConfirmer = !!this.retour();
     this.abonnement = this.lirePaiement(transactionId)
       .pipe(
         expand((paiement) => {
@@ -109,8 +114,17 @@ export class ResultatPage implements OnInit, OnDestroy {
   }
 
   private lirePaiement(transactionId: string): Observable<Paiement | null | undefined> {
-    return this.api.lirePaiement(transactionId).pipe(
+    const appel = this.aConfirmer
+      ? this.api.confirmerPaiement(transactionId)
+      : this.api.lirePaiement(transactionId);
+    return appel.pipe(
+      tap(() => (this.aConfirmer = false)),
       catchError((erreur: unknown) => {
+        if (this.aConfirmer && erreur instanceof HttpErrorResponse && erreur.status === 409) {
+          // La banque n’a pas demandé de code pour ce paiement : il n’y a rien à confirmer.
+          this.aConfirmer = false;
+          return this.lirePaiement(transactionId);
+        }
         if (erreur instanceof HttpErrorResponse && erreur.status === 404) {
           this.erreur.set('Paiement introuvable. Vérifiez le lien ou recommencez le paiement.');
           return of(undefined);

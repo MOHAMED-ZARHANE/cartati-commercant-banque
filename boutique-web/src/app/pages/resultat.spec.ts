@@ -129,6 +129,75 @@ describe('Résultat du paiement', () => {
     expect(page.nativeElement.textContent).toContain('Paiement accepté');
   });
 
+  describe('au retour de la banque', () => {
+    const CONFIRMER = { method: 'POST', url: '/api/shop/payments/t1/confirm' };
+
+    beforeEach(() => page.componentRef.setInput('retour', '1'));
+
+    it('confirme le paiement une seule fois et affiche le résultat', async () => {
+      vi.useFakeTimers();
+      page.detectChanges();
+      expect(page.nativeElement.textContent).toContain('Vérification auprès de la banque…');
+      http.expectOne(CONFIRMER).flush({ ...PAIEMENT, status: 'AUTORISEE' });
+      page.detectChanges();
+
+      expect(page.nativeElement.textContent).toContain('Paiement accepté');
+      await vi.advanceTimersByTimeAsync(15000);
+    });
+
+    it('affiche le refus après trois mauvais codes', () => {
+      page.detectChanges();
+      http
+        .expectOne(CONFIRMER)
+        .flush({ ...PAIEMENT, status: 'REFUSEE', refusalCode: 'OTP_INVALIDE' });
+      page.detectChanges();
+
+      expect(page.nativeElement.textContent).toContain('Paiement refusé');
+    });
+
+    it('relit seulement le statut si la banque n’a pas encore répondu', async () => {
+      vi.useFakeTimers();
+      page.detectChanges();
+      http.expectOne(CONFIRMER).flush({ ...PAIEMENT, status: 'EN_ATTENTE' });
+
+      await vi.advanceTimersByTimeAsync(5000);
+      http
+        .expectOne({ method: 'GET', url: '/api/shop/payments/t1' })
+        .flush({ ...PAIEMENT, status: 'AUTORISEE' });
+      page.detectChanges();
+
+      expect(page.nativeElement.textContent).toContain('Paiement accepté');
+    });
+
+    it('renvoie la confirmation après une coupure réseau', async () => {
+      vi.useFakeTimers();
+      page.detectChanges();
+      http.expectOne(CONFIRMER).error(new ProgressEvent('error'));
+      page.detectChanges();
+      expect(page.nativeElement.textContent).toContain('Connexion interrompue');
+
+      await vi.advanceTimersByTimeAsync(5000);
+      http.expectOne(CONFIRMER).flush({ ...PAIEMENT, status: 'AUTORISEE' });
+      page.detectChanges();
+
+      expect(page.nativeElement.textContent).toContain('Paiement accepté');
+      expect(page.nativeElement.textContent).not.toContain('Connexion interrompue');
+    });
+
+    it('lit le paiement s’il n’y a rien à confirmer', () => {
+      page.detectChanges();
+      http
+        .expectOne(CONFIRMER)
+        .flush({ code: 'INVALID_TRANSITION' }, { status: 409, statusText: 'Conflict' });
+      http
+        .expectOne({ method: 'GET', url: '/api/shop/payments/t1' })
+        .flush({ ...PAIEMENT, status: 'ANNULEE' });
+      page.detectChanges();
+
+      expect(page.nativeElement.textContent).toContain('Paiement annulé');
+    });
+  });
+
   it('signale un paiement introuvable au lieu d’une coupure réseau', async () => {
     vi.useFakeTimers();
     page.detectChanges();
