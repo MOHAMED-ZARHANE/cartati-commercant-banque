@@ -20,7 +20,7 @@ abstract class MerchantTestBase extends PaymentTestBase {
 
     @BeforeEach
     void ownerOfTheShop() {
-        jdbc.update("delete from payments");
+        deletePayments();
         jdbc.update("update merchants set owner_user_id = ? where id = ?", OWNER, MERCHANT_ID);
     }
 

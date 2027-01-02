@@ -156,7 +156,7 @@ public class PaymentStore {
     }
 
     /** La vente d'un autre commerçant est « introuvable » : on ne dit pas qu'elle existe. */
-    private Payment lockSale(UUID merchantId, UUID transactionId) {
+    Payment lockSale(UUID merchantId, UUID transactionId) {
         Payment payment = lock(transactionId);
         if (!payment.getMerchantId().equals(merchantId)) {
             throw unknown(transactionId);
@@ -247,7 +247,8 @@ public class PaymentStore {
         return payment;
     }
 
-    private Payment lock(UUID transactionId) {
+    /** À appeler seulement dans une transaction déjà ouverte : le verrou dure jusqu'à sa fin. */
+    Payment lock(UUID transactionId) {
         return payments.findWithLockByTransactionId(transactionId).orElseThrow(() -> unknown(transactionId));
     }
 

@@ -26,14 +26,8 @@ import jakarta.persistence.Version;
 @Table(name = "payments")
 public class Payment {
 
-    /** Plus long que l'appel au switch (1 s + 8 s). Après, sa réponse est vraiment perdue. */
-    private static final Duration ANSWER_LOST_AFTER = Duration.ofSeconds(12);
     /** Temps laissé au client pour taper son code (hypothèse H13 du contrat). */
     private static final Duration OTP_ABANDONED_AFTER = Duration.ofMinutes(10);
-    private static final Duration CHECK_EVERY = Duration.ofSeconds(5);
-    /** Après deux minutes sans résultat, le switch est sûrement en panne : on demande moins souvent. */
-    private static final Duration SLOW_CHECK_AFTER = Duration.ofMinutes(2);
-    private static final Duration SLOW_CHECK_EVERY = Duration.ofMinutes(1);
     /** Encaissement automatique, en UTC. Le switch ferme la journée à 23:00 (hypothèse H3 du contrat). */
     private static final LocalTime AUTO_CAPTURE_AT = LocalTime.of(22, 30);
 
@@ -101,6 +95,10 @@ public class Payment {
     @Column(name = "clearing_date")
     private LocalDate clearingDate;
 
+    /** Total des remboursements confirmés par le switch. */
+    @Column(name = "refunded_total", nullable = false, precision = 15, scale = 2)
+    private BigDecimal refundedTotal = BigDecimal.ZERO;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -124,7 +122,7 @@ public class Payment {
         this.status = TransactionStatus.EN_ATTENTE;
         this.createdAt = Instant.now();
         this.updatedAt = createdAt;
-        this.nextCheckAt = createdAt.plus(ANSWER_LOST_AFTER);
+        this.nextCheckAt = createdAt.plus(CheckDelay.ANSWER_LOST_AFTER);
     }
 
     public void otpRequired(UUID authenticationId) {
@@ -136,7 +134,7 @@ public class Payment {
     public void authorizationSent() {
         this.authorizationRequestedAt = Instant.now();
         this.updatedAt = authorizationRequestedAt;
-        this.nextCheckAt = authorizationRequestedAt.plus(CHECK_EVERY);
+        this.nextCheckAt = CheckDelay.next(authorizationRequestedAt);
     }
 
     /**
@@ -151,7 +149,7 @@ public class Payment {
     /** Le commerçant annule une vente acceptée. Elle reste AUTORISEE jusqu'à la confirmation du switch. */
     public void requestCancellationByMerchant() {
         cancelBecause(CancellationReason.COMMERCANT);
-        this.nextCheckAt = updatedAt.plus(ANSWER_LOST_AFTER);
+        this.nextCheckAt = updatedAt.plus(CheckDelay.ANSWER_LOST_AFTER);
     }
 
     private void cancelBecause(CancellationReason reason) {
@@ -164,7 +162,7 @@ public class Payment {
     public void requestCapture() {
         this.captureRequestedAt = nowForMessages();
         this.updatedAt = captureRequestedAt;
-        this.nextCheckAt = updatedAt.plus(ANSWER_LOST_AFTER);
+        this.nextCheckAt = updatedAt.plus(CheckDelay.ANSWER_LOST_AFTER);
     }
 
     /** La base garde moins de décimales que Java. On coupe ici, pour renvoyer toujours exactement la même heure. */
@@ -173,9 +171,7 @@ public class Payment {
     }
 
     public void planNextCheck() {
-        Instant now = Instant.now();
-        boolean recent = now.isBefore(updatedAt.plus(SLOW_CHECK_AFTER));
-        this.nextCheckAt = now.plus(recent ? CHECK_EVERY : SLOW_CHECK_EVERY);
+        this.nextCheckAt = CheckDelay.next(updatedAt);
     }
 
     public void authorize(String authorizationCode) {
@@ -188,6 +184,12 @@ public class Payment {
         this.clearingDate = clearingDate;
         changeStatus(TransactionStatus.CAPTUREE);
         this.nextCheckAt = null;
+    }
+
+    /** La vente reste CAPTUREE après un remboursement partiel, et devient REMBOURSEE quand tout est rendu. */
+    public void addRefund(BigDecimal refund) {
+        this.refundedTotal = refundedTotal.add(refund);
+        changeStatus(refundedTotal.compareTo(amount) == 0 ? TransactionStatus.REMBOURSEE : TransactionStatus.CAPTUREE);
     }
 
     /** Aujourd'hui à 22:30 UTC, ou demain si c'est déjà passé. */
@@ -248,7 +250,7 @@ public class Payment {
     /** Vrai si l'autorisation est partie depuis assez longtemps pour ne plus pouvoir arriver chez le switch. */
     public boolean isAuthorizationLost() {
         return isAuthorizationSent()
-                && authorizationRequestedAt.plus(ANSWER_LOST_AFTER).isBefore(Instant.now());
+                && authorizationRequestedAt.plus(CheckDelay.ANSWER_LOST_AFTER).isBefore(Instant.now());
     }
 
     public boolean isCancellationRequested() {
@@ -309,6 +311,10 @@ public class Payment {
 
     public LocalDate getClearingDate() {
         return clearingDate;
+    }
+
+    public BigDecimal getRefundedTotal() {
+        return refundedTotal;
     }
 
     public Instant getCreatedAt() {

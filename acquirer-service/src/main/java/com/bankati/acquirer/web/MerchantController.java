@@ -16,6 +16,7 @@ import org.springframework.web.bind.annotation.RestController;
 import com.bankati.acquirer.config.OpenApiConfig;
 import com.bankati.acquirer.dto.AssignOwnerRequest;
 import com.bankati.acquirer.dto.MerchantResponse;
+import com.bankati.acquirer.dto.RefundInput;
 import com.bankati.acquirer.dto.SaleResponse;
 import com.bankati.acquirer.dto.SalesPageResponse;
 import com.bankati.acquirer.service.MerchantService;
@@ -58,6 +59,13 @@ public class MerchantController {
     @Operation(summary = "Annuler une vente")
     public SaleResponse cancel(@AuthenticationPrincipal Jwt token, @PathVariable UUID transactionId) {
         return merchantService.cancel(userId(token), transactionId);
+    }
+
+    @PostMapping("/me/payments/{transactionId}/refunds")
+    @Operation(summary = "Rembourser tout ou une partie d'une vente encaissée")
+    public SaleResponse refund(@AuthenticationPrincipal Jwt token, @PathVariable UUID transactionId,
+                               @Valid @RequestBody RefundInput refund) {
+        return merchantService.refund(userId(token), transactionId, refund);
     }
 
     @PutMapping("/{merchantId}/owner")

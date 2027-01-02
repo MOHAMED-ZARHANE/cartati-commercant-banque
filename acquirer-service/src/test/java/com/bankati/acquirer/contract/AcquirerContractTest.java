@@ -72,6 +72,11 @@ class AcquirerContractTest extends PaymentTestBase {
         call(409, "POST", waiting + "/cancel", null);
         switchAnswers(CAPTURES, captured());
         call(200, "POST", waiting + "/capture", null);
+        switchAnswers(REFUNDS, refunded("CAPTUREE"));
+        String refund = "{\"refundId\":\"" + UUID.randomUUID() + "\",\"amount\":%d}";
+        assertThat(call(200, "POST", waiting + "/refunds", refund.formatted(5000)).get("refunds")).hasSize(1);
+        call(409, "POST", waiting + "/refunds", refund.formatted(6000));
+        call(422, "POST", waiting + "/refunds", "{\"refundId\":\"" + UUID.randomUUID() + "\",\"amount\":19990}");
         switchAnswers(CANCELLATIONS, cancelled());
         call(200, "POST", "/api/merchants/me/payments/" + acceptedSale().get("transactionId").asText() + "/cancel",
                 null);
