@@ -14,6 +14,7 @@ import com.atlassian.oai.validator.model.Request;
 import com.atlassian.oai.validator.model.SimpleRequest;
 import com.atlassian.oai.validator.model.SimpleResponse;
 import com.bankati.acquirer.PaymentTestBase;
+import com.bankati.acquirer.TestTokens;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.github.tomakehurst.wiremock.client.WireMock;
 
@@ -21,6 +22,9 @@ import com.github.tomakehurst.wiremock.client.WireMock;
 class AcquirerContractTest extends PaymentTestBase {
 
     private static final Contract ACQUIRER_API = new Contract("acquirer-api.yaml");
+
+    /** Vide pour la boutique, qui n'a pas besoin de connexion. */
+    private String token;
 
     @Test
     void shop_answers_respect_the_contract() throws Exception {
@@ -52,9 +56,38 @@ class AcquirerContractTest extends PaymentTestBase {
         call(409, "POST", "/api/shop/payments/" + id + "/confirm", null);
     }
 
+    @Test
+    void merchant_answers_respect_the_contract() throws Exception {
+        UUID owner = UUID.randomUUID();
+        String owned = "{\"userId\":\"" + owner + "\"}";
+        token = TestTokens.of("ADMIN", UUID.randomUUID());
+        call(200, "PUT", "/api/merchants/" + MERCHANT_ID + "/owner", owned);
+        call(404, "PUT", "/api/merchants/" + UUID.randomUUID() + "/owner", owned);
+        call(403, "GET", "/api/merchants/me/payments", null);
+
+        token = TestTokens.of("COMMERCANT", owner);
+        switchAnswers(CAPTURES, notConfirmedYet());
+        String waiting = "/api/merchants/me/payments/" + acceptedSale().get("transactionId").asText();
+        assertThat(call(200, "POST", waiting + "/capture", null).has("pendingAction")).isTrue();
+        call(409, "POST", waiting + "/cancel", null);
+        switchAnswers(CAPTURES, captured());
+        call(200, "POST", waiting + "/capture", null);
+        switchAnswers(CANCELLATIONS, cancelled());
+        call(200, "POST", "/api/merchants/me/payments/" + acceptedSale().get("transactionId").asText() + "/cancel",
+                null);
+        call(200, "GET", "/api/merchants/me/payments", null);
+
+        token = TestTokens.expired(owner);
+        call(401, "GET", "/api/merchants/me/payments", null);
+    }
+
     private JsonNode call(int expectedStatus, String method, String path, String body) throws Exception {
         var builder = request(HttpMethod.valueOf(method), path);
         var sent = new SimpleRequest.Builder(Request.Method.valueOf(method), path);
+        if (token != null) {
+            builder.header("Authorization", "Bearer " + token);
+            sent.withAuthorization("Bearer " + token);
+        }
         if (body != null) {
             builder.contentType("application/json").content(body);
             sent.withContentType("application/json").withBody(body);

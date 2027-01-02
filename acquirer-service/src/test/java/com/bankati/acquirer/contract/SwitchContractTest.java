@@ -3,6 +3,7 @@ package com.bankati.acquirer.contract;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
+import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -10,6 +11,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import com.atlassian.oai.validator.model.SimpleRequest;
 import com.atlassian.oai.validator.model.SimpleResponse;
 import com.bankati.acquirer.PaymentTestBase;
+import com.bankati.acquirer.service.PaymentStore;
 import com.bankati.acquirer.service.PendingPaymentChecker;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.github.tomakehurst.wiremock.client.WireMock;
@@ -26,6 +28,8 @@ class SwitchContractTest extends PaymentTestBase {
 
     @Autowired
     private PendingPaymentChecker checker;
+    @Autowired
+    private PaymentStore store;
 
     @Test
     void messages_of_an_accepted_payment_respect_the_contract() throws Exception {
@@ -63,6 +67,31 @@ class SwitchContractTest extends PaymentTestBase {
 
         // 2 authentifications, 1 autorisation, 1 lecture chez le switch et 1 annulation
         checkMessages(5);
+    }
+
+    /** Le switch n'a pas répondu la première fois : le contrôle renvoie l'encaissement et l'annulation. */
+    @Test
+    void messages_of_the_merchant_respect_the_contract() throws Exception {
+        jdbc.update("delete from payments");
+        JsonNode captured = acceptedSale();
+        JsonNode cancelled = acceptedSale();
+        SWITCH.resetRequests();
+        switchAnswers(CAPTURES, notConfirmedYet());
+        switchAnswers(CANCELLATIONS, cancelled());
+        store.requestCapture(MERCHANT_ID, UUID.fromString(captured.get("transactionId").asText()));
+        store.requestCancellationByMerchant(MERCHANT_ID, UUID.fromString(cancelled.get("transactionId").asText()));
+        timePasses(captured, 13);
+        timePasses(cancelled, 13);
+        checker.checkAll();
+        switchAnswers(CAPTURES, captured());
+        timePasses(captured, 6);
+
+        checker.checkAll();
+
+        // 1 annulation, 1 encaissement pas confirmé, puis le même encaissement confirmé
+        checkMessages(3);
+        assertThat(find(captured).get("status").asText()).isEqualTo("CAPTUREE");
+        assertThat(find(cancelled).get("status").asText()).isEqualTo("ANNULEE");
     }
 
     private static void checkMessages(int expected) {
