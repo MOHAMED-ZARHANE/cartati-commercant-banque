@@ -6,6 +6,12 @@
     <a routerLink="/" routerLinkActive="actif" [routerLinkActiveOptions]="{ exact: true }"
       >Boutique</a
     >
+    @if (session.ouverte()) {
+      <a routerLink="/ventes" routerLinkActive="actif">Mes ventes</a>
+      <button type="button" (click)="seDeconnecter()">Se déconnecter</button>
+    } @else {
+      <a routerLink="/connexion" routerLinkActive="actif">Espace commerçant</a>
+    }
   </nav>
 </header>
 <main>

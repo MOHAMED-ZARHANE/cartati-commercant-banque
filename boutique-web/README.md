@@ -31,6 +31,10 @@ Pour avoir les produits et payer, il faut aussi lancer Eureka et `acquirer-servi
 | `/` | les produits | CFL-34 |
 | `/commande/:orderId` | le paiement par carte | CFL-34 |
 | `/paiement/:transactionId` | le résultat du paiement | CFL-37 |
+| `/connexion` | la connexion du commerçant | CFL-65 |
+| `/ventes` | les ventes du commerçant, à encaisser ou à annuler | CFL-65 |
+
+En local, la connexion marche avec le `user-service` de l'équipe C. Celui de ce dépôt ne donne pas encore de jeton.
 
 ## Style
 
