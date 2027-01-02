@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: CARTATI - Équipe A, commerçant et banque acquéreur
-  version: 0.1.0
+  version: 0.2.0
   description: |
     Ce que notre service (`acquirer-service`) propose à la boutique et à l'espace commerçant.
     Proposition de l'équipe A, à valider avec l'encadrant.
@@ -284,7 +284,9 @@ paths:
       tags: [Commerçant]
       operationId: encaisserVente
       summary: Encaisser une vente
-      description: Possible seulement si la vente est `AUTORISEE`.
+      description: |
+        Possible seulement si la vente est `AUTORISEE`. Un double clic n'encaisse qu'une fois.
+        Sans ce bouton, la vente est encaissée toute seule à 22:30 UTC.
       parameters:
         - $ref: '#/components/parameters/TransactionId'
       responses:
@@ -373,6 +375,50 @@ paths:
                 title: REFUND_LIMIT_EXCEEDED
                 status: 422
                 code: REFUND_LIMIT_EXCEEDED
+
+  /api/merchants/{merchantId}/owner:
+    put:
+      tags: [Commerçant]
+      operationId: choisirCompte
+      summary: Donner un commerce à un compte commerçant
+      description: |
+        Réservé à un `ADMIN`. À faire une fois, après la création du compte `COMMERCANT` dans user-service.
+        Le commerce de démonstration est `a0000000-0000-4000-8000-000000000001`.
+      parameters:
+        - name: merchantId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          example: a0000000-0000-4000-8000-000000000001
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [userId]
+              properties:
+                userId:
+                  type: string
+                  format: uuid
+      responses:
+        '200':
+          description: Le commerce avec son compte
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Merchant'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
 
   /api/merchants/me/statements/{date}:
     get:
@@ -602,6 +648,23 @@ components:
           type: string
           format: date
           description: Journée donnée par le switch à l'encaissement.
+        pendingAction:
+          type: string
+          enum: [ENCAISSEMENT, ANNULATION]
+          description: Demande faite par le commerçant, pas encore confirmée par le switch. Absent sinon.
+
+    Merchant:
+      type: object
+      required: [id, name]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        ownerUserId:
+          type: string
+          format: uuid
 
     SalesPage:
       type: object
