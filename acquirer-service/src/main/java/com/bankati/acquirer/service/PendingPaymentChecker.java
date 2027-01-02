@@ -11,10 +11,12 @@ import org.springframework.stereotype.Component;
 
 import com.bankati.acquirer.client.CancellationRequest;
 import com.bankati.acquirer.client.CaptureRequest;
+import com.bankati.acquirer.client.RefundRequest;
 import com.bankati.acquirer.client.SwitchClient;
 import com.bankati.acquirer.client.TransactionView;
 import com.bankati.acquirer.config.CorrelationIdFilter;
 import com.bankati.acquirer.domain.Payment;
+import com.bankati.acquirer.domain.Refund;
 
 /**
  * Réponse tardive (CFL-46) : fait sortir les paiements de EN_ATTENTE.
@@ -22,8 +24,9 @@ import com.bankati.acquirer.domain.Payment;
  * On ne renvoie jamais l'autorisation, car la première a peut-être réservé l'argent. On demande le résultat au
  * switch, et s'il n'a rien reçu, on annule.
  *
- * Il s'occupe aussi des ventes acceptées (CFL-65) : il les encaisse à 22:30, et il renvoie un encaissement ou une
- * annulation que le switch n'a pas encore confirmé. Les renvoyer est sans danger, le switch ne les fait qu'une fois.
+ * Il s'occupe aussi des ventes acceptées (CFL-65) : il les encaisse à 22:30, et il renvoie un encaissement, une
+ * annulation ou un remboursement (CFL-66) que le switch n'a pas encore confirmé. Les renvoyer est sans danger, le
+ * switch ne les fait qu'une fois.
  */
 @Component
 public class PendingPaymentChecker {
@@ -31,23 +34,34 @@ public class PendingPaymentChecker {
     private static final Logger log = LoggerFactory.getLogger(PendingPaymentChecker.class);
 
     private final PaymentStore store;
+    private final RefundStore refunds;
     private final SwitchClient switchClient;
 
-    public PendingPaymentChecker(PaymentStore store, SwitchClient switchClient) {
+    public PendingPaymentChecker(PaymentStore store, RefundStore refunds, SwitchClient switchClient) {
         this.store = store;
+        this.refunds = refunds;
         this.switchClient = switchClient;
     }
 
     @Scheduled(fixedDelayString = "${bankati.pending-check-every}")
     public void checkAll() {
         for (UUID transactionId : store.findDueForCheck()) {
-            try (var ignored = MDC.putCloseable("transactionId", transactionId.toString());
-                 var ignoredToo = MDC.putCloseable(CorrelationIdFilter.MDC_KEY, UUID.randomUUID().toString())) {
-                store.startCheck(transactionId).ifPresent(this::check);
-            } catch (RuntimeException ex) {
-                // Un paiement en erreur ne doit pas bloquer les autres
-                log.error("Contrôle impossible, nouvel essai plus tard", ex);
-            }
+            run(transactionId, () -> store.startCheck(transactionId).ifPresent(this::check));
+        }
+        for (Refund refund : refunds.findDueForCheck()) {
+            run(refund.getTransactionId(), () -> refunds.startCheck(refund)
+                    .flatMap(r -> switchClient.refund(RefundRequest.of(r)))
+                    .ifPresent(refunds::apply));
+        }
+    }
+
+    private static void run(UUID transactionId, Runnable check) {
+        try (var ignored = MDC.putCloseable("transactionId", transactionId.toString());
+             var ignoredToo = MDC.putCloseable(CorrelationIdFilter.MDC_KEY, UUID.randomUUID().toString())) {
+            check.run();
+        } catch (RuntimeException ex) {
+            // Un paiement en erreur ne doit pas bloquer les autres
+            log.error("Contrôle impossible, nouvel essai plus tard", ex);
         }
     }
 

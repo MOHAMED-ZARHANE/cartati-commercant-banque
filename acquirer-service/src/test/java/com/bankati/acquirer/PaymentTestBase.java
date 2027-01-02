@@ -40,6 +40,7 @@ public abstract class PaymentTestBase {
     protected static final String AUTHORIZATIONS = "/internal/authorizations";
     protected static final String CANCELLATIONS = "/internal/cancellations";
     protected static final String CAPTURES = "/internal/captures";
+    protected static final String REFUNDS = "/internal/refunds";
     /** Le commerçant de application.yml, créé par V4__espace_commercant.sql. */
     protected static final UUID MERCHANT_ID = UUID.fromString("a0000000-0000-4000-8000-000000000001");
     protected static final String AUTHENTICATION_ID = "2b7e1516-28ae-42a6-8bf7-158809cf4f3c";
@@ -112,6 +113,13 @@ public abstract class PaymentTestBase {
         return okJson("{" + SAME_ID + ",\"status\":\"CAPTUREE\",\"clearingDate\":\"2027-01-02\"}");
     }
 
+    /** Le remboursement est fait. transactionStatus dit si toute la vente est remboursée. */
+    protected static ResponseDefinitionBuilder refunded(String transactionStatus) {
+        return okJson("{\"refundId\":\"{{jsonPath request.body '$.refundId'}}\"," + SAME_ID
+                + ",\"transactionStatus\":\"" + transactionStatus
+                + "\",\"refundedTotal\":{{jsonPath request.body '$.amount'}},\"clearingDate\":\"2027-01-02\"}");
+    }
+
     /** 202 : le switch a noté la demande, mais la banque C n'a pas encore confirmé. */
     protected static ResponseDefinitionBuilder notConfirmedYet() {
         return WireMock.aResponse().withStatus(202).withHeader("Content-Type", "application/json")
@@ -123,6 +131,11 @@ public abstract class PaymentTestBase {
         switchAsksForOtp();
         switchAnswers(AUTHORIZATIONS, accepted());
         return confirm(pay(createOrder(1)));
+    }
+
+    protected void deletePayments() {
+        jdbc.update("delete from refunds");
+        jdbc.update("delete from payments");
     }
 
     /** Vieillit un paiement, pour ne pas attendre vraiment 10 minutes dans un test. */

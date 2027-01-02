@@ -3,7 +3,9 @@ package com.bankati.acquirer.client;
 import java.net.http.HttpClient;
 import java.time.Duration;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -30,6 +32,10 @@ import com.bankati.acquirer.config.CorrelationIdFilter;
 public class SwitchClient {
 
     private static final Logger log = LoggerFactory.getLogger(SwitchClient.class);
+
+    /** Les codes du switch qui veulent dire « non, et aucun argent n'a bougé ». */
+    private static final Set<String> REFUND_REFUSALS =
+            Set.of("INVALID_TRANSITION", "REFUND_LIMIT_EXCEEDED", "UNKNOWN_TRANSACTION");
 
     private final RestClient restClient;
     private final ServiceTokenProvider tokens;
@@ -63,22 +69,36 @@ public class SwitchClient {
         return send("/internal/captures", request.transactionId(), request, CaptureResponse.class);
     }
 
+    /** Trois cas : remboursé, refusé (isRefused), ou vide si on ne sait pas encore. */
+    public Optional<RefundResponse> refund(RefundRequest request) {
+        String path = "/internal/refunds";
+        return exchange(restClient.post().uri(path).body(request), path, request.transactionId(),
+                RefundResponse.class, error -> isRefundRefused(error)
+                        ? Optional.of(RefundResponse.refused(request)) : Optional.empty());
+    }
+
+    /** Le statut HTTP ne suffit pas : pendant un redémarrage, un 404 peut venir d'un serveur intermédiaire. */
+    private static boolean isRefundRefused(RestClientResponseException error) {
+        return REFUND_REFUSALS.stream().anyMatch(error.getResponseBodyAsString()::contains);
+    }
+
     /** Vide : le switch ne répond pas. S'il répond qu'il ne connaît pas ce paiement, isKnown() est faux. */
     public Optional<TransactionView> findTransaction(UUID transactionId) {
         String path = "/internal/transactions/" + transactionId;
         return exchange(restClient.get().uri(path), path, transactionId, TransactionView.class,
-                Optional.of(TransactionView.unknown(transactionId)));
+                error -> error.getStatusCode().value() == HttpStatus.NOT_FOUND.value()
+                        ? Optional.of(TransactionView.unknown(transactionId)) : Optional.empty());
     }
 
     private <T extends SwitchResponse> Optional<T> send(String path, UUID transactionId, Object request,
                                                         Class<T> responseType) {
         return exchange(restClient.post().uri(path).body(request), path, transactionId, responseType,
-                Optional.empty());
+                error -> Optional.empty());
     }
 
     private <T extends SwitchResponse> Optional<T> exchange(RestClient.RequestHeadersSpec<?> request, String path,
                                                             UUID transactionId, Class<T> responseType,
-                                                            Optional<T> whenNotFound) {
+                                                            Function<RestClientResponseException, Optional<T>> whenError) {
         String token;
         try {
             token = tokens.get();
@@ -109,6 +129,10 @@ public class SwitchClient {
             }
             return Optional.of(body);
         } catch (RestClientResponseException ex) {
+            Optional<T> expectedAnswer = whenError.apply(ex);
+            if (expectedAnswer.isPresent()) {
+                return expectedAnswer;
+            }
             // Pas de ex.getMessage() : il contient la réponse complète, qui peut répéter la carte
             if (ex.getStatusCode().value() == HttpStatus.CONFLICT.value()) {
                 // Le switch connaît déjà ce transactionId avec un autre contenu. Ce n'est jamais normal
@@ -116,7 +140,7 @@ public class SwitchClient {
             } else {
                 log.warn("Erreur du switch sur {} : HTTP {}", path, ex.getStatusCode().value());
             }
-            return ex.getStatusCode().value() == HttpStatus.NOT_FOUND.value() ? whenNotFound : Optional.empty();
+            return Optional.empty();
         } catch (RestClientException ex) {
             log.warn("Pas de réponse du switch sur {} : {}", path, ex.getClass().getSimpleName());
             return Optional.empty();

@@ -25,6 +25,42 @@
         @if (vente.status === 'REFUSEE') {
           <p class="discret">{{ raison(vente) }}</p>
         }
+        @for (remboursement of vente.refunds ?? []; track remboursement.refundId) {
+          <p class="remboursement">
+            Remboursement de {{ remboursement.amount | dirhams }}
+            @switch (remboursement.status) {
+              @case ('EN_ATTENTE') {
+                <span class="attente">en attente de la banque</span>
+              }
+              @case ('REFUSE') {
+                <span class="refuse">refusé par la banque</span>
+              }
+              @default {
+                le {{ remboursement.requestedAt | date: 'dd/MM/yyyy, HH:mm' }}
+              }
+            }
+          </p>
+        }
+        @if (reste(vente) > 0) {
+          @if (aRembourser() === vente.transactionId) {
+            <app-remboursement
+              [reste]="reste(vente)"
+              [envoi]="envoi()"
+              (demande)="rembourser(vente, $event)"
+              (ferme)="aRembourser.set('')"
+            />
+          } @else {
+            <div class="actions">
+              <button
+                type="button"
+                [disabled]="envoi()"
+                (click)="aRembourser.set(vente.transactionId)"
+              >
+                Rembourser
+              </button>
+            </div>
+          }
+        }
         @if (vente.status === 'AUTORISEE' && !vente.pendingAction) {
           @if (aAnnuler() === vente.transactionId) {
             <div class="actions">

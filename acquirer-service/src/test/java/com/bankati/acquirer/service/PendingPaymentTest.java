@@ -32,7 +32,7 @@ class PendingPaymentTest extends PaymentTestBase {
 
     @BeforeEach
     void onlyThePaymentsOfThisTest() {
-        jdbc.update("delete from payments");
+        deletePayments();
         switchAsksForOtp();
     }
 

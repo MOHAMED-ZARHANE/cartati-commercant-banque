@@ -6,7 +6,7 @@ import {
 } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 
-import { Vente } from '../services/commercant-api';
+import { Remboursement, Vente } from '../services/commercant-api';
 import { VentesPage } from './ventes';
 
 const VENTE: Vente = {
@@ -62,6 +62,12 @@ describe('Ventes', () => {
     page.detectChanges();
   }
 
+  function ecrire(champ: HTMLInputElement, valeur: string): void {
+    champ.value = valeur;
+    champ.dispatchEvent(new Event('input'));
+    page.detectChanges();
+  }
+
   it('montre le montant, l’état et la raison d’un refus', () => {
     recevoir([
       VENTE,
@@ -105,6 +111,67 @@ describe('Ventes', () => {
     recevoir([{ ...VENTE, status: 'ANNULEE' }]);
 
     expect(texte()).toContain('Annulée');
+  });
+
+  it('rembourse une partie, puis propose le reste', () => {
+    const encaissee: Vente = { ...VENTE, status: 'CAPTUREE' };
+    recevoir([encaissee]);
+    cliquer('Rembourser');
+    const montant: HTMLInputElement = page.nativeElement.querySelector('input');
+    expect(montant.value).toBe('199,90');
+
+    ecrire(montant, '50,5');
+    expect(texte()).toContain('Rembourser 50,50 DH');
+    const envoyer = bouton('Rembourser 50,50 DH')!;
+    envoyer.click();
+    envoyer.click();
+    const demande = http.expectOne('/api/merchants/me/payments/t1/refunds');
+    expect(demande.request.body.amount).toBe(5050);
+    expect(demande.request.body.refundId).toMatch(/^[0-9a-f-]{36}$/);
+
+    const refunds: Remboursement[] = [
+      { refundId: 'r1', amount: 5050, status: 'EFFECTUE', requestedAt: VENTE.createdAt },
+    ];
+    demande.flush(encaissee);
+    recevoir([{ ...encaissee, refundedTotal: 5050, refunds }]);
+    expect(texte()).toContain('Remboursée en partie');
+    expect(texte()).toContain('Remboursement de 50,50 DH');
+
+    cliquer('Rembourser');
+    expect(page.nativeElement.querySelector('input').value).toBe('149,40');
+  });
+
+  it('refuse un montant mal écrit ou trop grand', () => {
+    recevoir([{ ...VENTE, status: 'CAPTUREE' }]);
+    cliquer('Rembourser');
+    const montant: HTMLInputElement = page.nativeElement.querySelector('input');
+
+    for (const faux of ['', '0', '-5', 'abc', '199,91', '10,999', '1e2']) {
+      ecrire(montant, faux);
+      expect(page.nativeElement.querySelector('button[type=submit]').disabled, faux).toBe(true);
+    }
+    ecrire(montant, '199.90');
+    expect(page.nativeElement.querySelector('button[type=submit]').disabled).toBe(false);
+  });
+
+  it('compte un remboursement en attente, mais pas un remboursement refusé', () => {
+    const refunds: Remboursement[] = [
+      { refundId: 'r1', amount: 15000, status: 'EN_ATTENTE', requestedAt: VENTE.createdAt },
+      { refundId: 'r2', amount: 4990, status: 'REFUSE', requestedAt: VENTE.createdAt },
+    ];
+    recevoir([{ ...VENTE, status: 'CAPTUREE', refunds }]);
+    expect(texte()).toContain('en attente de la banque');
+    expect(texte()).toContain('refusé par la banque');
+    cliquer('Rembourser');
+    expect(page.nativeElement.querySelector('input').value).toBe('49,90');
+    cliquer('Fermer');
+
+    // La page suit le remboursement en attente, puis s'arrête quand tout est rendu
+    vi.advanceTimersByTime(5000);
+    recevoir([{ ...VENTE, status: 'REMBOURSEE', refundedTotal: 19990 }]);
+    expect(texte()).toContain('Remboursée');
+    expect(bouton('Rembourser')).toBeUndefined();
+    vi.advanceTimersByTime(60_000);
   });
 
   it('suit une demande que le switch n’a pas encore confirmée', () => {

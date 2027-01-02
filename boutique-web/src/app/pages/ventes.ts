@@ -4,7 +4,8 @@ import { Component, OnDestroy, OnInit, computed, inject, signal } from '@angular
 import { Observable, Subscription } from 'rxjs';
 
 import { DirhamsPipe } from '../dirhams.pipe';
-import { CommercantApi, PageVentes, Vente } from '../services/commercant-api';
+import { CommercantApi, DemandeRemboursement, PageVentes, Vente } from '../services/commercant-api';
+import { RemboursementForm } from './remboursement';
 
 const PAR_PAGE = 20;
 const ACTUALISER_APRES = 5000;
@@ -29,10 +30,10 @@ const RAISONS_REFUS: Record<string, string> = {
   CARTE_INVALIDE: 'Carte invalide',
 };
 
-/** Les ventes du commerçant : les voir, les encaisser ou les annuler. */
+/** Les ventes du commerçant : les voir, les encaisser, les annuler ou les rembourser. */
 @Component({
   selector: 'app-ventes',
-  imports: [DatePipe, DirhamsPipe],
+  imports: [DatePipe, DirhamsPipe, RemboursementForm],
   templateUrl: './ventes.html',
   styleUrl: './ventes.css',
 })
@@ -47,6 +48,8 @@ export class VentesPage implements OnInit, OnDestroy {
   protected readonly envoi = signal(false);
   /** La vente dont on demande « êtes-vous sûr ? ». */
   protected readonly aAnnuler = signal('');
+  /** La vente dont le formulaire de remboursement est ouvert. */
+  protected readonly aRembourser = signal('');
   protected readonly erreurListe = signal('');
   protected readonly erreurAction = signal('');
 
@@ -65,6 +68,7 @@ export class VentesPage implements OnInit, OnDestroy {
     this.page.set(page);
     this.erreurAction.set('');
     this.aAnnuler.set('');
+    this.aRembourser.set('');
     this.charger();
   }
 
@@ -76,11 +80,26 @@ export class VentesPage implements OnInit, OnDestroy {
     this.agir(this.api.annuler(vente.transactionId));
   }
 
+  protected rembourser(vente: Vente, demande: DemandeRemboursement): void {
+    this.agir(this.api.rembourser(vente.transactionId, demande));
+  }
+
+  /** Ce qui peut encore être rendu. Un remboursement en attente compte, car il sera peut-être fait. */
+  protected reste(vente: Vente): number {
+    const demande = (vente.refunds ?? [])
+      .filter((r) => r.status !== 'REFUSE')
+      .reduce((somme, r) => somme + r.amount, 0);
+    return vente.status === 'CAPTUREE' ? vente.amount - demande : 0;
+  }
+
   protected etat(vente: Vente): string {
     if (vente.pendingAction) {
       return vente.pendingAction === 'ENCAISSEMENT'
         ? 'Encaissement en cours'
         : 'Annulation en cours';
+    }
+    if (vente.status === 'CAPTUREE' && vente.refundedTotal > 0) {
+      return 'Remboursée en partie';
     }
     return ETATS[vente.status];
   }
@@ -96,7 +115,7 @@ export class VentesPage implements OnInit, OnDestroy {
         this.ventes.set(ventes);
         this.erreurListe.set('');
         // Une réponse est encore attendue : la liste se met à jour toute seule
-        if (ventes.content.some((v) => v.status === 'EN_ATTENTE' || v.pendingAction)) {
+        if (ventes.content.some(attendUneReponse)) {
           this.minuterie = setTimeout(() => this.charger(), ACTUALISER_APRES);
         }
       },
@@ -125,7 +144,9 @@ export class VentesPage implements OnInit, OnDestroy {
         this.erreurAction.set(
           erreur.status === 409
             ? 'Cette vente a changé entre-temps. Voici son état actuel.'
-            : 'Pas de réponse. Regardez l’état de la vente avant de recommencer.',
+            : erreur.status === 422
+              ? 'Le montant dépasse ce qui reste à rembourser.'
+              : 'Pas de réponse. Regardez l’état de la vente avant de recommencer.',
         );
         this.finir();
       },
@@ -135,6 +156,7 @@ export class VentesPage implements OnInit, OnDestroy {
   private finir(): void {
     this.envoi.set(false);
     this.aAnnuler.set('');
+    this.aRembourser.set('');
     this.charger();
   }
 
@@ -142,4 +164,13 @@ export class VentesPage implements OnInit, OnDestroy {
     this.lecture?.unsubscribe();
     clearTimeout(this.minuterie);
   }
+}
+
+/** L'état peut encore changer sans action du commerçant. */
+function attendUneReponse(vente: Vente): boolean {
+  return (
+    vente.status === 'EN_ATTENTE' ||
+    !!vente.pendingAction ||
+    (vente.refunds ?? []).some((r) => r.status === 'EN_ATTENTE')
+  );
 }

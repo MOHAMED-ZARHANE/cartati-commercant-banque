@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: CARTATI - Équipe A, commerçant et banque acquéreur
-  version: 0.2.0
+  version: 0.3.0
   description: |
     Ce que notre service (`acquirer-service`) propose à la boutique et à l'espace commerçant.
     Proposition de l'équipe A, à valider avec l'encadrant.
@@ -336,7 +336,8 @@ paths:
       summary: Rembourser tout ou une partie
       description: |
         Possible seulement si la vente est `CAPTUREE`. Le total remboursé ne dépasse jamais le montant encaissé.
-        L'écran crée le `refundId` : un double clic ne rembourse qu'une fois.
+        L'écran crée le `refundId` : un double clic ne rembourse qu'une fois. Le même `refundId` avec un autre
+        montant donne une erreur 409. Sans réponse du switch, le remboursement reste `EN_ATTENTE` et il est renvoyé.
       parameters:
         - $ref: '#/components/parameters/TransactionId'
       requestBody:
@@ -652,6 +653,23 @@ components:
           type: string
           enum: [ENCAISSEMENT, ANNULATION]
           description: Demande faite par le commerçant, pas encore confirmée par le switch. Absent sinon.
+        refunds:
+          type: array
+          description: Tous les remboursements demandés. `refundedTotal` ne compte que ceux qui sont `EFFECTUE`.
+          items:
+            type: object
+            required: [refundId, amount, status, requestedAt]
+            properties:
+              refundId:
+                type: string
+                format: uuid
+              amount:
+                $ref: '#/components/schemas/Amount'
+              status:
+                type: string
+                enum: [EN_ATTENTE, EFFECTUE, REFUSE]
+              requestedAt:
+                $ref: '#/components/schemas/Timestamp'
 
     Merchant:
       type: object

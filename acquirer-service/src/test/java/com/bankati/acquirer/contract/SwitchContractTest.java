@@ -2,6 +2,7 @@ package com.bankati.acquirer.contract;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.UUID;
 
@@ -13,6 +14,7 @@ import com.atlassian.oai.validator.model.SimpleResponse;
 import com.bankati.acquirer.PaymentTestBase;
 import com.bankati.acquirer.service.PaymentStore;
 import com.bankati.acquirer.service.PendingPaymentChecker;
+import com.bankati.acquirer.service.RefundStore;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.github.tomakehurst.wiremock.client.WireMock;
 import com.github.tomakehurst.wiremock.stubbing.ServeEvent;
@@ -30,6 +32,8 @@ class SwitchContractTest extends PaymentTestBase {
     private PendingPaymentChecker checker;
     @Autowired
     private PaymentStore store;
+    @Autowired
+    private RefundStore refunds;
 
     @Test
     void messages_of_an_accepted_payment_respect_the_contract() throws Exception {
@@ -51,7 +55,7 @@ class SwitchContractTest extends PaymentTestBase {
 
     @Test
     void messages_after_a_lost_answer_respect_the_contract() throws Exception {
-        jdbc.update("delete from payments");
+        deletePayments();
         switchAsksForOtp();
         switchAnswers(AUTHORIZATIONS, WireMock.aResponse().withStatus(202)
                 .withHeader("Content-Type", "application/json").withBody("{" + SAME_ID + ",\"status\":\"EN_ATTENTE\"}"));
@@ -72,7 +76,7 @@ class SwitchContractTest extends PaymentTestBase {
     /** Le switch n'a pas répondu la première fois : le contrôle renvoie l'encaissement et l'annulation. */
     @Test
     void messages_of_the_merchant_respect_the_contract() throws Exception {
-        jdbc.update("delete from payments");
+        deletePayments();
         JsonNode captured = acceptedSale();
         JsonNode cancelled = acceptedSale();
         SWITCH.resetRequests();
@@ -88,8 +92,14 @@ class SwitchContractTest extends PaymentTestBase {
 
         checker.checkAll();
 
-        // 1 annulation, 1 encaissement pas confirmé, puis le même encaissement confirmé
-        checkMessages(3);
+        switchAnswers(REFUNDS, refunded("CAPTUREE"));
+        refunds.open(MERCHANT_ID, UUID.fromString(captured.get("transactionId").asText()), UUID.randomUUID(),
+                new BigDecimal("50.00"));
+        jdbc.update("update refunds set next_check_at = requested_at");
+        checker.checkAll();
+
+        // 1 annulation, 1 encaissement pas confirmé, le même encaissement confirmé, puis 1 remboursement
+        checkMessages(4);
         assertThat(find(captured).get("status").asText()).isEqualTo("CAPTUREE");
         assertThat(find(cancelled).get("status").asText()).isEqualTo("ANNULEE");
     }

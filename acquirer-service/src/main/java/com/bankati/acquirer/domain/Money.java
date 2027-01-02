@@ -15,4 +15,9 @@ public final class Money {
     public static long toCents(BigDecimal amount) {
         return amount.movePointRight(2).longValueExact();
     }
+
+    /** 19990 donne 199.90. */
+    public static BigDecimal fromCents(long cents) {
+        return BigDecimal.valueOf(cents, 2);
+    }
 }
