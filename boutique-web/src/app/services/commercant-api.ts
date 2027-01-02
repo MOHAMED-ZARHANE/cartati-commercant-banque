@@ -15,13 +15,25 @@ export interface Connecte {
   expiresIn: number;
 }
 
+export interface Remboursement {
+  refundId: string;
+  amount: number;
+  status: 'EN_ATTENTE' | 'EFFECTUE' | 'REFUSE';
+  requestedAt: string;
+}
+
+export type DemandeRemboursement = Pick<Remboursement, 'refundId' | 'amount'>;
+
 export interface Vente {
   transactionId: string;
   createdAt: string;
   status: Paiement['status'];
   refusalCode?: string;
   amount: number;
+  /** Seulement les remboursements confirmés. */
   refundedTotal: number;
+  /** Tous les remboursements demandés. */
+  refunds?: Remboursement[];
   maskedPan?: string;
   clearingDate?: string;
   /** Demande déjà faite, que le switch n'a pas encore confirmée. */
@@ -56,17 +68,21 @@ export class CommercantApi {
   }
 
   encaisser(transactionId: string): Observable<Vente> {
-    return this.agir(transactionId, 'capture');
+    return this.agir(transactionId, 'capture', {});
   }
 
   annuler(transactionId: string): Observable<Vente> {
-    return this.agir(transactionId, 'cancel');
+    return this.agir(transactionId, 'cancel', {});
   }
 
-  private agir(transactionId: string, action: 'capture' | 'cancel'): Observable<Vente> {
+  rembourser(transactionId: string, demande: DemandeRemboursement): Observable<Vente> {
+    return this.agir(transactionId, 'refunds', demande);
+  }
+
+  private agir(transactionId: string, action: string, contenu: object): Observable<Vente> {
     return this.http.post<Vente>(
       `/api/merchants/me/payments/${encodeURIComponent(transactionId)}/${action}`,
-      {},
+      contenu,
     );
   }
 }

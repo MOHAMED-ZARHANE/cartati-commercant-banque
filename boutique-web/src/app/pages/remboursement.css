@@ -1,0 +1,43 @@
+:host {
+  display: block;
+  margin-top: 12px;
+}
+
+label {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.ligne {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+input {
+  width: 130px;
+  padding: 8px 12px;
+  font: inherit;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--encre);
+  background: var(--surface);
+  border: 1px solid var(--trait-champ);
+  border-radius: var(--petit-rayon);
+}
+
+input[aria-invalid='true'] {
+  border-color: var(--non);
+}
+
+.principal {
+  padding-block: 8px;
+}
+
+.aide {
+  margin: 6px 0 0;
+  color: var(--gris);
+  font-size: 0.8125rem;
+}

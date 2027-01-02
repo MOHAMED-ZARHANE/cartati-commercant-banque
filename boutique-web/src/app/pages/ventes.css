@@ -68,6 +68,14 @@ li p {
   color: var(--non);
 }
 
+.attente {
+  color: var(--attente);
+}
+
+.refuse {
+  color: var(--non);
+}
+
 .actions {
   display: flex;
   flex-wrap: wrap;
