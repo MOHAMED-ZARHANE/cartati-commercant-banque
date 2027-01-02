@@ -32,6 +32,13 @@ header {
   font-weight: 850;
 }
 
+nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
 nav a {
   padding: 8px 12px;
   color: var(--gris);

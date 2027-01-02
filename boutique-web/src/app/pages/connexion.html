@@ -1,0 +1,51 @@
+<section class="carte">
+  @if (!jetonProvisoire()) {
+    <h1>Espace commerçant</h1>
+    <form [formGroup]="connexion" (ngSubmit)="seConnecter()">
+      <label for="telephone">Numéro de téléphone</label>
+      <input
+        id="telephone"
+        formControlName="telephone"
+        inputmode="numeric"
+        autocomplete="username"
+        maxlength="10"
+        placeholder="0600000000"
+      />
+      <label for="mot-de-passe">Mot de passe</label>
+      <input
+        id="mot-de-passe"
+        type="password"
+        formControlName="motDePasse"
+        autocomplete="current-password"
+      />
+      @if (erreur()) {
+        <p class="erreur" role="alert">{{ erreur() }}</p>
+      }
+      <button type="submit" class="principal" [disabled]="connexion.invalid || envoi()">
+        Se connecter
+      </button>
+    </form>
+  } @else {
+    <h1>Choisissez votre mot de passe</h1>
+    <p class="discret">Le mot de passe actuel est provisoire. Remplacez-le pour continuer.</p>
+    <form [formGroup]="changement" (ngSubmit)="changer()">
+      <label for="nouveau">Nouveau mot de passe</label>
+      <input
+        id="nouveau"
+        type="password"
+        formControlName="nouveau"
+        autocomplete="new-password"
+        aria-describedby="aide-nouveau"
+      />
+      <p id="aide-nouveau" class="aide">
+        Au moins 10 caractères, avec une minuscule, une majuscule et un chiffre.
+      </p>
+      @if (erreur()) {
+        <p class="erreur" role="alert">{{ erreur() }}</p>
+      }
+      <button type="submit" class="principal" [disabled]="changement.invalid || envoi()">
+        Enregistrer
+      </button>
+    </form>
+  }
+</section>

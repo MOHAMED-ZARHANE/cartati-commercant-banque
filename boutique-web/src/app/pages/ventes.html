@@ -1,0 +1,80 @@
+<h1>Mes ventes</h1>
+<p class="discret intro">
+  Un paiement accepté est d'abord réservé. Encaissez-le pour recevoir l'argent, sinon il part tout
+  seul le soir.
+</p>
+
+@if (erreurAction()) {
+  <p class="erreur" role="alert">{{ erreurAction() }}</p>
+}
+@if (erreurListe()) {
+  <p class="erreur" role="alert">{{ erreurListe() }}</p>
+}
+
+@if (ventes(); as liste) {
+  <ul class="carte">
+    @for (vente of liste.content; track vente.transactionId) {
+      <li>
+        <div class="tete">
+          <strong>{{ vente.amount | dirhams }}</strong>
+          <span class="etat" [attr.data-statut]="vente.status">{{ etat(vente) }}</span>
+        </div>
+        <p class="discret">
+          {{ vente.createdAt | date: 'dd/MM/yyyy, HH:mm' }}, carte {{ vente.maskedPan }}
+        </p>
+        @if (vente.status === 'REFUSEE') {
+          <p class="discret">{{ raison(vente) }}</p>
+        }
+        @if (vente.status === 'AUTORISEE' && !vente.pendingAction) {
+          @if (aAnnuler() === vente.transactionId) {
+            <div class="actions">
+              <span>L'argent sera rendu au client.</span>
+              <button type="button" class="danger" [disabled]="envoi()" (click)="annuler(vente)">
+                Confirmer l'annulation
+              </button>
+              <button type="button" [disabled]="envoi()" (click)="aAnnuler.set('')">Fermer</button>
+            </div>
+          } @else {
+            <div class="actions">
+              <button
+                type="button"
+                class="principal"
+                [disabled]="envoi()"
+                (click)="encaisser(vente)"
+              >
+                Encaisser
+              </button>
+              <button
+                type="button"
+                [disabled]="envoi()"
+                (click)="aAnnuler.set(vente.transactionId)"
+              >
+                Annuler la vente
+              </button>
+            </div>
+          }
+        }
+      </li>
+    } @empty {
+      <li>Aucune vente pour le moment.</li>
+    }
+  </ul>
+
+  @if (nombreDePages() > 1) {
+    <nav class="pages" aria-label="Pages">
+      <button type="button" [disabled]="page() === 0" (click)="ouvrirPage(page() - 1)">
+        Plus récentes
+      </button>
+      <span>Page {{ page() + 1 }} sur {{ nombreDePages() }}</span>
+      <button
+        type="button"
+        [disabled]="page() + 1 >= nombreDePages()"
+        (click)="ouvrirPage(page() + 1)"
+      >
+        Plus anciennes
+      </button>
+    </nav>
+  }
+} @else if (!erreurListe()) {
+  <p>Chargement…</p>
+}

@@ -1,17 +1,20 @@
-import { provideHttpClient } from '@angular/common/http';
+import { provideHttpClient, withInterceptors } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
-import { provideRouter, withComponentInputBinding } from '@angular/router';
+import { Router, provideRouter, withComponentInputBinding } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 
 import { App } from './app';
 import { routes } from './app.routes';
+import { jetonInterceptor } from './services/jeton.interceptor';
+import { Session } from './services/session';
 
 describe('Boutique', () => {
   beforeEach(() => {
+    sessionStorage.clear();
     TestBed.configureTestingModule({
       providers: [
-        provideHttpClient(),
+        provideHttpClient(withInterceptors([jetonInterceptor])),
         provideHttpClientTesting(),
         provideRouter(routes, withComponentInputBinding()),
       ],
@@ -65,6 +68,55 @@ describe('Boutique', () => {
     TestBed.inject(HttpTestingController)
       .expectOne({ method: 'POST', url: '/api/shop/payments/xyz-789/confirm' })
       .flush({ transactionId: 'xyz-789', orderId: 'commande-1', status: 'REFUSEE', amount: 19990 });
+  });
+
+  it('demande une connexion avant de montrer les ventes', async () => {
+    const page = await RouterTestingHarness.create('/ventes');
+
+    expect(TestBed.inject(Router).url).toBe('/connexion');
+    expect(page.routeNativeElement?.textContent).toContain('Espace commerçant');
+  });
+
+  it('envoie le jeton pour les ventes, mais jamais pour la boutique', async () => {
+    const http = TestBed.inject(HttpTestingController);
+    TestBed.inject(Session).ouvrir('jeton-1', 1800);
+
+    const page = await RouterTestingHarness.create('/ventes');
+    const ventes = http.expectOne((d) => d.url === '/api/merchants/me/payments');
+    expect(ventes.request.headers.get('Authorization')).toBe('Bearer jeton-1');
+    ventes.flush({ content: [], totalElements: 0 });
+
+    await page.navigateByUrl('/');
+    const produits = http.expectOne('/api/shop/products');
+    expect(produits.request.headers.has('Authorization')).toBe(false);
+    produits.flush([]);
+  });
+
+  it('revient à la connexion quand le jeton a expiré', async () => {
+    const session = TestBed.inject(Session);
+    session.ouvrir('jeton-1', 1800);
+    await RouterTestingHarness.create('/ventes');
+
+    TestBed.inject(HttpTestingController)
+      .expectOne((d) => d.url === '/api/merchants/me/payments')
+      .flush({ code: 'UNAUTHENTICATED' }, { status: 401, statusText: 'Unauthorized' });
+
+    await vi.waitFor(() => expect(TestBed.inject(Router).url).toBe('/connexion'));
+    expect(session.ouverte()).toBe(false);
+    expect(sessionStorage.length).toBe(0);
+  });
+
+  it('oublie le jeton à la déconnexion', () => {
+    TestBed.inject(Session).ouvrir('jeton-1', 1800);
+    const app = TestBed.createComponent(App);
+    app.detectChanges();
+    expect(app.nativeElement.querySelector('nav').textContent).toContain('Mes ventes');
+
+    app.nativeElement.querySelector('nav button').click();
+    app.detectChanges();
+
+    expect(app.nativeElement.querySelector('nav').textContent).toContain('Espace commerçant');
+    expect(sessionStorage.length).toBe(0);
   });
 
   it('revient au catalogue si la page est inconnue', async () => {
