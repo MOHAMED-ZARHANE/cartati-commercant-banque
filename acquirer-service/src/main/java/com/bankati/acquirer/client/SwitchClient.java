@@ -59,6 +59,10 @@ public class SwitchClient {
         return send("/internal/cancellations", request.transactionId(), request, CancellationResponse.class);
     }
 
+    public Optional<CaptureResponse> capture(CaptureRequest request) {
+        return send("/internal/captures", request.transactionId(), request, CaptureResponse.class);
+    }
+
     /** Vide : le switch ne répond pas. S'il répond qu'il ne connaît pas ce paiement, isKnown() est faux. */
     public Optional<TransactionView> findTransaction(UUID transactionId) {
         String path = "/internal/transactions/" + transactionId;

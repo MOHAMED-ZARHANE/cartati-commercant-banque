@@ -18,7 +18,7 @@ spring:
         - id: acquirer-service-shop
           uri: lb://acquirer-service
           predicates:
-            - Path=/api/shop/**
+            - Path=/api/shop/**,/api/merchants/**
 
 eureka:
   client:

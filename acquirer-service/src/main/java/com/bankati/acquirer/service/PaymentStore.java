@@ -6,6 +6,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -15,10 +16,12 @@ import org.springframework.transaction.annotation.Transactional;
 import com.bankati.acquirer.client.AuthenticationResponse;
 import com.bankati.acquirer.client.AuthorizationResponse;
 import com.bankati.acquirer.client.CancellationResponse;
+import com.bankati.acquirer.client.CaptureResponse;
 import com.bankati.acquirer.client.TransactionView;
 import com.bankati.acquirer.domain.Payment;
 import com.bankati.acquirer.domain.PurchaseOrder;
 import com.bankati.acquirer.domain.TransactionStatus;
+import com.bankati.acquirer.exception.InvalidTransitionException;
 import com.bankati.acquirer.exception.NotFoundException;
 import com.bankati.acquirer.repository.PaymentRepository;
 import com.bankati.acquirer.repository.PurchaseOrderRepository;
@@ -38,6 +41,10 @@ public class PaymentStore {
     private static final Set<TransactionStatus> RETRY_ALLOWED =
             Set.of(TransactionStatus.REFUSEE, TransactionStatus.ANNULEE);
 
+    /** Les autres statuts ne changent plus tout seuls. */
+    private static final Set<TransactionStatus> TO_CHECK =
+            Set.of(TransactionStatus.EN_ATTENTE, TransactionStatus.AUTORISEE);
+
     /** isNew est vrai pour une seule demande : c'est elle qui appelle le switch. */
     public record Started(Payment payment, boolean isNew) {
     }
@@ -55,12 +62,12 @@ public class PaymentStore {
      * Sans le verrou, deux clics au même instant liraient tous les deux « pas encore payé ».
      */
     @Transactional
-    public Started findOrCreate(UUID orderId, String pan) {
+    public Started findOrCreate(UUID orderId, UUID merchantId, String pan) {
         PurchaseOrder order = orders.findWithLockById(orderId)
                 .orElseThrow(() -> new NotFoundException("Commande", orderId));
         return payments.findFirstByOrderIdAndStatusNotInOrderByCreatedAtDesc(orderId, RETRY_ALLOWED)
                 .map(current -> new Started(current, false))
-                .orElseGet(() -> new Started(payments.save(new Payment(order, pan)), true));
+                .orElseGet(() -> new Started(payments.save(new Payment(order, merchantId, pan)), true));
     }
 
     @Transactional(readOnly = true)
@@ -79,17 +86,17 @@ public class PaymentStore {
         return true;
     }
 
-    /** Les paiements en attente qu'il est temps de contrôler. */
+    /** Les paiements dont il est temps de s'occuper. */
     @Transactional(readOnly = true)
     public List<UUID> findDueForCheck() {
-        return payments.findByStatusAndNextCheckAtLessThanEqualOrderByNextCheckAt(
-                        TransactionStatus.EN_ATTENTE, Instant.now())
+        return payments.findByStatusInAndNextCheckAtLessThanEqualOrderByNextCheckAt(TO_CHECK, Instant.now())
                 .stream().map(Payment::getTransactionId).toList();
     }
 
     /**
      * Commence un contrôle. Vide si le paiement a changé entre-temps, par exemple si le client vient de valider.
      * Si aucune autorisation n'est partie, il n'y a pas de résultat à chercher : on annule tout de suite.
+     * Une vente acceptée arrive ici à 22:30 : on l'encaisse.
      */
     @Transactional
     public Optional<Payment> startCheck(UUID transactionId) {
@@ -97,8 +104,12 @@ public class PaymentStore {
         if (!payment.isCheckDue()) {
             return Optional.empty();
         }
-        if (!payment.isAuthorizationSent() && !payment.isCancellationRequested()) {
+        if (payment.isPending() && !payment.isAuthorizationSent() && !payment.isCancellationRequested()) {
             cancel(payment);
+        }
+        if (payment.isAuthorized() && !payment.isCancelling() && !payment.isCapturing()) {
+            payment.requestCapture();
+            log.info("Encaissement automatique décidé");
         }
         payment.planNextCheck();
         return Optional.of(payment);
@@ -114,6 +125,45 @@ public class PaymentStore {
         return payment;
     }
 
+    /** Le commerçant encaisse. Un double clic ne change rien : la vente garde sa première demande. */
+    @Transactional
+    public Payment requestCapture(UUID merchantId, UUID transactionId) {
+        Payment payment = lockSale(merchantId, transactionId);
+        if (payment.isCapturing() || payment.getStatus() == TransactionStatus.CAPTUREE) {
+            return payment;
+        }
+        if (!payment.isAuthorized() || payment.isCancelling()) {
+            throw new InvalidTransitionException("Seule une vente acceptée et pas annulée peut être encaissée");
+        }
+        payment.requestCapture();
+        log.info("Encaissement demandé par le commerçant");
+        return payment;
+    }
+
+    /** Le commerçant annule. Après l'encaissement c'est trop tard, il faut rembourser. */
+    @Transactional
+    public Payment requestCancellationByMerchant(UUID merchantId, UUID transactionId) {
+        Payment payment = lockSale(merchantId, transactionId);
+        if (payment.getStatus() == TransactionStatus.ANNULEE || payment.isAuthorized() && payment.isCancelling()) {
+            return payment;
+        }
+        if (!payment.isAuthorized() || payment.isCapturing()) {
+            throw new InvalidTransitionException("Seule une vente acceptée et pas encaissée peut être annulée");
+        }
+        payment.requestCancellationByMerchant();
+        log.info("Annulation demandée par le commerçant");
+        return payment;
+    }
+
+    /** La vente d'un autre commerçant est « introuvable » : on ne dit pas qu'elle existe. */
+    private Payment lockSale(UUID merchantId, UUID transactionId) {
+        Payment payment = lock(transactionId);
+        if (!payment.getMerchantId().equals(merchantId)) {
+            throw unknown(transactionId);
+        }
+        return payment;
+    }
+
     private static void cancel(Payment payment) {
         payment.requestCancellation();
         log.info("Annulation décidée, raison {}", payment.getCancellationReason());
@@ -121,7 +171,7 @@ public class PaymentStore {
 
     @Transactional
     public Payment apply(AuthenticationResponse response) {
-        return update(response.transactionId(), payment -> {
+        return update(response.transactionId(), Payment::isPending, payment -> {
             switch (response.status()) {
                 case OTP_REQUIS -> {
                     if (!payment.isCancellationRequested()) {
@@ -135,7 +185,7 @@ public class PaymentStore {
 
     @Transactional
     public Payment apply(AuthorizationResponse response) {
-        return update(response.transactionId(), payment -> {
+        return update(response.transactionId(), Payment::isPending, payment -> {
             switch (response.status()) {
                 case AUTORISEE -> authorize(payment, response.authorizationCode());
                 case REFUSEE -> payment.refuse(response.refusalCode());
@@ -146,7 +196,7 @@ public class PaymentStore {
 
     @Transactional
     public Payment apply(TransactionView view) {
-        return update(view.transactionId(), payment -> {
+        return update(view.transactionId(), Payment::isPending, payment -> {
             switch (view.status()) {
                 case AUTORISEE -> authorize(payment, view.authorizationCode());
                 case REFUSEE -> payment.refuse(view.refusalCode());
@@ -160,13 +210,19 @@ public class PaymentStore {
 
     @Transactional
     public Payment apply(CancellationResponse response) {
-        return update(response.transactionId(), payment -> {
+        return update(response.transactionId(), Payment::isCancelling, payment -> {
             switch (response.status()) {
                 case ANNULEE -> payment.cancel();
                 case REFUSEE -> payment.refuse(response.refusalCode());
                 case EN_ATTENTE -> { /* la banque n'a pas encore confirmé, on redemandera */ }
             }
         });
+    }
+
+    @Transactional
+    public Payment apply(CaptureResponse response) {
+        return update(response.transactionId(), Payment::isCapturing,
+                payment -> payment.capture(response.clearingDate()));
     }
 
     /** L'annulation est plus forte : un accord qui arrive après elle ne compte plus. */
@@ -178,10 +234,13 @@ public class PaymentStore {
         payment.authorize(authorizationCode);
     }
 
-    /** Seul un paiement EN_ATTENTE peut changer ici : un paiement refusé ne devient jamais accepté. */
-    private Payment update(UUID transactionId, Consumer<Payment> change) {
+    /**
+     * Écrit une réponse du switch, seulement si on l'attend encore. Une réponse en retard ne change rien :
+     * un paiement refusé ne devient jamais accepté, une vente annulée n'est jamais encaissée.
+     */
+    private Payment update(UUID transactionId, Predicate<Payment> expected, Consumer<Payment> change) {
         Payment payment = lock(transactionId);
-        if (payment.isPending()) {
+        if (expected.test(payment)) {
             change.accept(payment);
             log.info("Réponse du switch : statut {}, code de refus {}", payment.getStatus(), payment.getRefusalCode());
         }

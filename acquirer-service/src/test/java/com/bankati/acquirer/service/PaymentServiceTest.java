@@ -42,6 +42,7 @@ import com.bankati.acquirer.repository.PurchaseOrderRepository;
 class PaymentServiceTest {
 
     private static final UUID ORDER_ID = UUID.randomUUID();
+    private static final UUID MERCHANT_ID = UUID.randomUUID();
     private static final UUID AUTHENTICATION_ID = UUID.randomUUID();
     private static final CardRequest CARD = new CardRequest("9999010000000011", "2029-05", "739");
 
@@ -57,7 +58,7 @@ class PaymentServiceTest {
 
     @BeforeEach
     void setUp() {
-        SwitchMerchant merchant = new SwitchMerchant(UUID.randomUUID(), "Boutique Maroua", "MA");
+        SwitchMerchant merchant = new SwitchMerchant(MERCHANT_ID, "Boutique Maroua", "MA");
         service = new PaymentService(new PaymentStore(orders, payments), switchClient, merchant, "http://banque/otp/");
         Product product = new Product("Coussin", "En laine", new BigDecimal("199.90"));
         order = new PurchaseOrder(List.of(new OrderLine(product, 2)));
@@ -133,7 +134,7 @@ class PaymentServiceTest {
 
     @Test
     void confirmation_needs_the_otp_step() {
-        Payment payment = new Payment(order, CARD.pan());
+        Payment payment = new Payment(order, MERCHANT_ID, CARD.pan());
         when(payments.findById(payment.getTransactionId())).thenReturn(Optional.of(payment));
 
         assertThatThrownBy(() -> service.confirm(payment.getTransactionId()))
@@ -153,14 +154,14 @@ class PaymentServiceTest {
     }
 
     private Payment paymentIsSaved() {
-        Payment payment = new Payment(order, CARD.pan());
+        Payment payment = new Payment(order, MERCHANT_ID, CARD.pan());
         when(payments.save(any())).thenReturn(payment);
         when(payments.findWithLockByTransactionId(payment.getTransactionId())).thenReturn(Optional.of(payment));
         return payment;
     }
 
     private Payment waitingForOtp() {
-        Payment payment = new Payment(order, CARD.pan());
+        Payment payment = new Payment(order, MERCHANT_ID, CARD.pan());
         payment.otpRequired(AUTHENTICATION_ID);
         when(payments.findById(payment.getTransactionId())).thenReturn(Optional.of(payment));
         when(payments.findWithLockByTransactionId(payment.getTransactionId())).thenReturn(Optional.of(payment));
