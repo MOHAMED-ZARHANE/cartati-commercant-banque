@@ -5,6 +5,9 @@ import java.math.BigDecimal;
 /** BigDecimal dans le code, centimes en nombre entier dans les messages. Jamais de double. */
 public final class Money {
 
+    /** Le dirham, seule devise du projet. */
+    public static final String CURRENCY = "MAD";
+
     private Money() {
     }
 

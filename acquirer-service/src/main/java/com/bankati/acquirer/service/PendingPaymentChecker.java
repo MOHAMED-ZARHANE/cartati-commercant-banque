@@ -10,6 +10,7 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 import com.bankati.acquirer.client.CancellationRequest;
+import com.bankati.acquirer.client.CaptureRequest;
 import com.bankati.acquirer.client.SwitchClient;
 import com.bankati.acquirer.client.TransactionView;
 import com.bankati.acquirer.config.CorrelationIdFilter;
@@ -20,6 +21,9 @@ import com.bankati.acquirer.domain.Payment;
  *
  * On ne renvoie jamais l'autorisation, car la première a peut-être réservé l'argent. On demande le résultat au
  * switch, et s'il n'a rien reçu, on annule.
+ *
+ * Il s'occupe aussi des ventes acceptées (CFL-65) : il les encaisse à 22:30, et il renvoie un encaissement ou une
+ * annulation que le switch n'a pas encore confirmé. Les renvoyer est sans danger, le switch ne les fait qu'une fois.
  */
 @Component
 public class PendingPaymentChecker {
@@ -49,6 +53,10 @@ public class PendingPaymentChecker {
 
     private void check(Payment payment) {
         UUID transactionId = payment.getTransactionId();
+        if (payment.isCapturing()) {
+            switchClient.capture(CaptureRequest.of(payment)).ifPresent(store::apply);
+            return;
+        }
         if (!payment.isCancellationRequested()) {
             Optional<TransactionView> view = switchClient.findTransaction(transactionId);
             if (view.isEmpty()) {
@@ -66,8 +74,6 @@ public class PendingPaymentChecker {
                 return;
             }
         }
-        switchClient.cancel(new CancellationRequest(transactionId, payment.getCancellationReason(),
-                        payment.getCancellationRequestedAt()))
-                .ifPresent(store::apply);
+        switchClient.cancel(CancellationRequest.of(payment)).ifPresent(store::apply);
     }
 }

@@ -39,6 +39,9 @@ public abstract class PaymentTestBase {
     protected static final String AUTHENTICATIONS = "/internal/authentications";
     protected static final String AUTHORIZATIONS = "/internal/authorizations";
     protected static final String CANCELLATIONS = "/internal/cancellations";
+    protected static final String CAPTURES = "/internal/captures";
+    /** Le commerçant de application.yml, créé par V4__espace_commercant.sql. */
+    protected static final UUID MERCHANT_ID = UUID.fromString("a0000000-0000-4000-8000-000000000001");
     protected static final String AUTHENTICATION_ID = "2b7e1516-28ae-42a6-8bf7-158809cf4f3c";
     protected static final String PAN = "9999010000000011";
     protected static final String CARD = "{\"pan\":\"" + PAN + "\",\"expiry\":\"2029-05\",\"cvv\":\"739\"}";
@@ -72,6 +75,7 @@ public abstract class PaymentTestBase {
         SWITCH.resetAll();
         SWITCH.stubFor(WireMock.post("/api/auth/service-token")
                 .willReturn(okJson("{\"accessToken\":\"test-access-token\",\"tokenType\":\"Bearer\",\"expiresIn\":300}")));
+        SWITCH.stubFor(WireMock.get("/.well-known/jwks.json").willReturn(okJson(TestTokens.PUBLIC_KEYS)));
     }
 
     protected static void switchAnswers(String path, ResponseDefinitionBuilder answer) {
@@ -102,6 +106,23 @@ public abstract class PaymentTestBase {
 
     protected static ResponseDefinitionBuilder cancelled() {
         return okJson("{" + SAME_ID + ",\"status\":\"ANNULEE\",\"transactionKnown\":true}");
+    }
+
+    protected static ResponseDefinitionBuilder captured() {
+        return okJson("{" + SAME_ID + ",\"status\":\"CAPTUREE\",\"clearingDate\":\"2027-01-02\"}");
+    }
+
+    /** 202 : le switch a noté la demande, mais la banque C n'a pas encore confirmé. */
+    protected static ResponseDefinitionBuilder notConfirmedYet() {
+        return WireMock.aResponse().withStatus(202).withHeader("Content-Type", "application/json")
+                .withBody("{" + SAME_ID + ",\"status\":\"EN_ATTENTE\"}");
+    }
+
+    /** Une vente de 199,90 DH, acceptée par la banque. */
+    protected JsonNode acceptedSale() throws Exception {
+        switchAsksForOtp();
+        switchAnswers(AUTHORIZATIONS, accepted());
+        return confirm(pay(createOrder(1)));
     }
 
     /** Vieillit un paiement, pour ne pas attendre vraiment 10 minutes dans un test. */

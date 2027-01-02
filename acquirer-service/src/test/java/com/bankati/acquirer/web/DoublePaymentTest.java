@@ -67,7 +67,7 @@ class DoublePaymentTest extends PaymentTestBase {
         switchAsksForOtp();
         String orderId = createOrder(1);
         pay(orderId);
-        Payment second = new Payment(orders.findById(UUID.fromString(orderId)).orElseThrow(), PAN);
+        Payment second = new Payment(orders.findById(UUID.fromString(orderId)).orElseThrow(), MERCHANT_ID, PAN);
 
         assertThatThrownBy(() -> payments.saveAndFlush(second)).isInstanceOf(DataIntegrityViolationException.class);
     }

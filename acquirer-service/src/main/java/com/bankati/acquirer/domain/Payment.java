@@ -3,6 +3,10 @@ package com.bankati.acquirer.domain;
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.LocalTime;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.UUID;
 
@@ -30,6 +34,8 @@ public class Payment {
     /** Après deux minutes sans résultat, le switch est sûrement en panne : on demande moins souvent. */
     private static final Duration SLOW_CHECK_AFTER = Duration.ofMinutes(2);
     private static final Duration SLOW_CHECK_EVERY = Duration.ofMinutes(1);
+    /** Encaissement automatique, en UTC. Le switch ferme la journée à 23:00 (hypothèse H3 du contrat). */
+    private static final LocalTime AUTO_CAPTURE_AT = LocalTime.of(22, 30);
 
     @Id
     @Column(name = "transaction_id")
@@ -41,6 +47,10 @@ public class Payment {
     /** La commande, tant que ce paiement compte. Unique en base : une commande n'a jamais deux paiements en cours. */
     @Column(name = "active_order_id", unique = true)
     private UUID activeOrderId;
+
+    /** Le commerçant à qui appartient cette vente. */
+    @Column(name = "merchant_id", nullable = false, updatable = false)
+    private UUID merchantId;
 
     @Column(nullable = false, updatable = false, precision = 15, scale = 2)
     private BigDecimal amount;
@@ -68,7 +78,10 @@ public class Payment {
     @Column(name = "authorization_requested_at")
     private Instant authorizationRequestedAt;
 
-    /** Prochaine fois où on cherche le résultat d'un paiement en attente. En base, donc gardé après un redémarrage. */
+    /**
+     * Prochaine fois où le service doit s'occuper de ce paiement : chercher un résultat, renvoyer une demande,
+     * ou encaisser à 22:30. En base, donc gardé après un redémarrage.
+     */
     @Column(name = "next_check_at")
     private Instant nextCheckAt;
 
@@ -79,6 +92,14 @@ public class Payment {
 
     @Column(name = "cancellation_requested_at")
     private Instant cancellationRequestedAt;
+
+    /** Rempli dès qu'on décide d'encaisser, avant de prévenir le switch. Ensuite, on ne peut plus annuler. */
+    @Column(name = "capture_requested_at")
+    private Instant captureRequestedAt;
+
+    /** Journée donnée par le switch à l'encaissement. */
+    @Column(name = "clearing_date")
+    private LocalDate clearingDate;
 
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
@@ -93,10 +114,11 @@ public class Payment {
         // requis par JPA
     }
 
-    public Payment(PurchaseOrder order, String pan) {
+    public Payment(PurchaseOrder order, UUID merchantId, String pan) {
         this.transactionId = UUID.randomUUID();
         this.orderId = order.getId();
         this.activeOrderId = orderId;
+        this.merchantId = merchantId;
         this.amount = order.getTotal();
         this.maskedPan = pan.substring(0, 6) + "******" + pan.substring(12);
         this.status = TransactionStatus.EN_ATTENTE;
@@ -123,10 +145,31 @@ public class Payment {
      */
     public void requestCancellation() {
         boolean clientLeft = authenticationId != null && authorizationRequestedAt == null;
-        this.cancellationReason = clientLeft ? CancellationReason.ABANDON_CLIENT : CancellationReason.TIMEOUT;
-        // La base garde moins de décimales que Java. On coupe ici, pour renvoyer toujours exactement la même heure
-        this.cancellationRequestedAt = Instant.now().truncatedTo(ChronoUnit.MILLIS);
+        cancelBecause(clientLeft ? CancellationReason.ABANDON_CLIENT : CancellationReason.TIMEOUT);
+    }
+
+    /** Le commerçant annule une vente acceptée. Elle reste AUTORISEE jusqu'à la confirmation du switch. */
+    public void requestCancellationByMerchant() {
+        cancelBecause(CancellationReason.COMMERCANT);
+        this.nextCheckAt = updatedAt.plus(ANSWER_LOST_AFTER);
+    }
+
+    private void cancelBecause(CancellationReason reason) {
+        this.cancellationReason = reason;
+        this.cancellationRequestedAt = nowForMessages();
         this.updatedAt = cancellationRequestedAt;
+    }
+
+    /** Note qu'on veut encaisser. La vente reste AUTORISEE jusqu'à la confirmation du switch. */
+    public void requestCapture() {
+        this.captureRequestedAt = nowForMessages();
+        this.updatedAt = captureRequestedAt;
+        this.nextCheckAt = updatedAt.plus(ANSWER_LOST_AFTER);
+    }
+
+    /** La base garde moins de décimales que Java. On coupe ici, pour renvoyer toujours exactement la même heure. */
+    private static Instant nowForMessages() {
+        return Instant.now().truncatedTo(ChronoUnit.MILLIS);
     }
 
     public void planNextCheck() {
@@ -138,6 +181,20 @@ public class Payment {
     public void authorize(String authorizationCode) {
         this.authorizationCode = authorizationCode;
         changeStatus(TransactionStatus.AUTORISEE);
+        this.nextCheckAt = nextAutoCapture();
+    }
+
+    public void capture(LocalDate clearingDate) {
+        this.clearingDate = clearingDate;
+        changeStatus(TransactionStatus.CAPTUREE);
+        this.nextCheckAt = null;
+    }
+
+    /** Aujourd'hui à 22:30 UTC, ou demain si c'est déjà passé. */
+    private static Instant nextAutoCapture() {
+        OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
+        OffsetDateTime today = now.with(AUTO_CAPTURE_AT);
+        return (today.isAfter(now) ? today : today.plusDays(1)).toInstant();
     }
 
     public void refuse(RefusalCode refusalCode) {
@@ -167,7 +224,21 @@ public class Payment {
     }
 
     public boolean isCheckDue() {
-        return isPending() && nextCheckAt != null && !nextCheckAt.isAfter(Instant.now());
+        return (isPending() || isAuthorized()) && nextCheckAt != null && !nextCheckAt.isAfter(Instant.now());
+    }
+
+    public boolean isAuthorized() {
+        return status == TransactionStatus.AUTORISEE;
+    }
+
+    /** Vrai quand une annulation est demandée, mais pas encore confirmée par le switch. */
+    public boolean isCancelling() {
+        return isCancellationRequested() && (isPending() || isAuthorized());
+    }
+
+    /** Vrai quand un encaissement est demandé, mais pas encore confirmé par le switch. */
+    public boolean isCapturing() {
+        return captureRequestedAt != null && isAuthorized();
     }
 
     public boolean isAuthorizationSent() {
@@ -190,6 +261,10 @@ public class Payment {
 
     public UUID getOrderId() {
         return orderId;
+    }
+
+    public UUID getMerchantId() {
+        return merchantId;
     }
 
     public BigDecimal getAmount() {
@@ -226,6 +301,18 @@ public class Payment {
 
     public Instant getCancellationRequestedAt() {
         return cancellationRequestedAt;
+    }
+
+    public Instant getCaptureRequestedAt() {
+        return captureRequestedAt;
+    }
+
+    public LocalDate getClearingDate() {
+        return clearingDate;
+    }
+
+    public Instant getCreatedAt() {
+        return createdAt;
     }
 
     public Instant getUpdatedAt() {

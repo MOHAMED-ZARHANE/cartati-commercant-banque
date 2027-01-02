@@ -32,7 +32,6 @@ import com.bankati.acquirer.exception.InvalidTransitionException;
 public class PaymentService {
 
     private static final Logger log = LoggerFactory.getLogger(PaymentService.class);
-    private static final String CURRENCY = "MAD";
 
     private final PaymentStore store;
     private final SwitchClient switchClient;
@@ -49,7 +48,7 @@ public class PaymentService {
 
     public PaymentResponse pay(UUID orderId, CardRequest card) {
         // Enregistré avant l'envoi : si le service s'arrête, on garde une trace du paiement
-        PaymentStore.Started started = store.findOrCreate(orderId, card.pan());
+        PaymentStore.Started started = store.findOrCreate(orderId, merchant.id(), card.pan());
         Payment payment = started.payment();
         if (!started.isNew()) {
             return toResponse(payment);
@@ -57,7 +56,7 @@ public class PaymentService {
         try (var ignored = MDC.putCloseable("transactionId", payment.getTransactionId().toString())) {
             log.info("Paiement créé pour la commande {}, envoi au switch", orderId);
             return switchClient.authenticate(new AuthenticationRequest(payment.getTransactionId(),
-                            Money.toCents(payment.getAmount()), CURRENCY, merchant,
+                            Money.toCents(payment.getAmount()), Money.CURRENCY, merchant,
                             new AuthenticationRequest.Card("CARTE", card.pan(), card.expiry(), card.cvv()),
                             Instant.now()))
                     .map(store::apply)
@@ -77,7 +76,7 @@ public class PaymentService {
             }
             log.info("Code OTP tapé, demande d'autorisation au switch");
             return switchClient.authorize(new AuthorizationRequest(transactionId,
-                            Money.toCents(payment.getAmount()), CURRENCY, "EN_LIGNE", merchant,
+                            Money.toCents(payment.getAmount()), Money.CURRENCY, "EN_LIGNE", merchant,
                             new AuthorizationRequest.Authentication("AUTHENTIFICATION", payment.getAuthenticationId()),
                             Instant.now()))
                     .map(store::apply)
